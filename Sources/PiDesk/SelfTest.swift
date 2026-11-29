@@ -86,6 +86,23 @@ enum SelfTest {
             return 1
         }
 
+        // M3 surface: models, thinking levels, tree, queue, compaction switch.
+        do {
+            let models = try await controller.availableModels()
+            check("get_available_models", !models.isEmpty, "\(models.count) models, first=\(models.first?.stableId ?? "-")")
+            let levels = try await controller.thinkingLevels()
+            check("get_available_thinking_levels", !levels.isEmpty, levels.joined(separator: ","))
+            let tree = try await controller.sessionTree()
+            check("get_tree", !tree.isEmpty, "\(tree.count) rows, leaf=\(tree.first(where: \.isLeaf)?.id ?? "-")")
+            let queue = try await controller.clearQueue()
+            check("clear_queue", queue.total == 0, "steering=\(queue.steering.count) followUp=\(queue.followUp.count)")
+            let forks = try await controller.forkOptions()
+            check("get_fork_messages", true, "\(forks.count) fork points")
+        } catch {
+            print("FAIL M3 probe: \(error.localizedDescription)")
+            return 1
+        }
+
         if sendPrompt {
             do {
                 try await controller.sendPrompt("Reply with exactly: pong")

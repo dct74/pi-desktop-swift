@@ -218,32 +218,65 @@ private struct Composer: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 8) {
-                // A TextField (not TextEditor) keeps the window's accessibility
-                // tree intact inside a hand-built NSWindow.
-                TextField("Message pi…", text: $store.composerText, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
-                    .lineLimit(1...8)
-                    .onSubmit { store.send() }
+                VStack(alignment: .leading, spacing: 3) {
+                    TextField("Message pi…", text: $store.composerText, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .lineLimit(1...8)
+                        .onSubmit { store.send() }
+                    if store.isStreaming {
+                        Button {
+                            store.sendAsSteer.toggle()
+                        } label: {
+                            Label(
+                                store.sendAsSteer ? "steer: delivered after current tool calls" : "follow-up: delivered when the run ends",
+                                systemImage: store.sendAsSteer ? "arrow.turn.down.right" : "tray.and.arrow.down"
+                            )
+                            .font(.system(size: 9.5))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                    }
+                }
 
+            HStack(spacing: 8) {
                 if store.isStreaming {
                     Button("Stop") { store.abort() }
                         .buttonStyle(.bordered)
+                    Button(store.sendAsSteer ? "Steer" : "Queue") { store.send() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(store.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } else {
                     Button("Send") { store.send() }
                         .buttonStyle(.borderedProminent)
                         .disabled(store.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            }
             .padding(10)
 
-            HStack(spacing: 8) {
-                Text(store.modelLabel)
-                if !store.status.isEmpty {
-                    Text("·")
-                    Text(store.status).lineLimit(1)
+            HStack(spacing: 10) {
+                ModelMenu(store: store)
+                if !store.thinkingLevels.isEmpty {
+                    ThinkingMenu(store: store)
+                }
+                SessionMenu(store: store)
+                if store.queue.total > 0 {
+                    Button {
+                        store.clearQueue()
+                    } label: {
+                        Label("\(store.queue.total) queued · clear", systemImage: "xmark.circle")
+                            .font(.system(size: 10.5))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.orange)
                 }
                 Spacer()
+                if !store.status.isEmpty {
+                    Text(store.status)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .font(.system(size: 10.5))
             .foregroundStyle(.secondary)
@@ -268,5 +301,202 @@ private struct FailureView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - M3 menus
+
+private struct ModelMenu: View {
+    @ObservedObject var store: AppStore
+
+    var body: some View {
+        Menu {
+            ForEach(store.modelsByProvider, id: \.provider) { group in
+                Section(group.provider) {
+                    ForEach(group.models) { model in
+                        Button {
+                            store.selectModel(model)
+                        } label: {
+                            if model.provider == store.currentProvider, model.id == store.currentModelId {
+                                Label(model.name, systemImage: "checkmark")
+                            } else {
+                                Text(model.name)
+                            }
+                        }
+                    }
+                }
+            }
+            if store.models.isEmpty {
+                Text("No models reported")
+            }
+        } label: {
+            Label(
+                store.currentModelId.isEmpty ? "Model" : store.currentModelId,
+                systemImage: "cpu"
+            )
+            .font(.system(size: 10.5))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+}
+
+private struct ThinkingMenu: View {
+    @ObservedObject var store: AppStore
+
+    var body: some View {
+        Menu {
+            ForEach(store.thinkingLevels, id: \.self) { level in
+                Button {
+                    store.selectThinkingLevel(level)
+                } label: {
+                    if level == store.currentThinking {
+                        Label(level, systemImage: "checkmark")
+                    } else {
+                        Text(level)
+                    }
+                }
+            }
+        } label: {
+            Label(store.currentThinking.isEmpty ? "thinking" : store.currentThinking, systemImage: "brain")
+                .font(.system(size: 10.5))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+}
+
+private struct SessionMenu: View {
+    @ObservedObject var store: AppStore
+    @StateObject private var panels = PanelState()
+
+    var body: some View {
+        Menu {
+            Button("Compact context…") { store.compactContext() }
+            Button(store.autoCompaction ? "Auto-compaction: on" : "Auto-compaction: off") {
+                store.toggleAutoCompaction()
+            }
+            Divider()
+            Button("Clone session") {
+                store.cloneCurrentSession()
+            }
+            Button("Fork from message…") {
+                store.loadForkOptions()
+                panels.showFork = true
+            }
+            Divider()
+            Button("Session tree…") {
+                store.loadSessionTree()
+                panels.showTree = true
+            }
+        } label: {
+            Label("Session", systemImage: "slider.horizontal.3")
+                .font(.system(size: 10.5))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .sheet(isPresented: $panels.showTree) {
+            SessionTreeSheet(store: store, isPresented: $panels.showTree)
+        }
+        .sheet(isPresented: $panels.showFork) {
+            ForkSheet(store: store, isPresented: $panels.showFork)
+        }
+    }
+}
+
+final class PanelState: ObservableObject {
+    @Published var showTree = false
+    @Published var showFork = false
+}
+
+private struct SessionTreeSheet: View {
+    @ObservedObject var store: AppStore
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Session tree").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button("Reload") { store.loadSessionTree() }
+                Button("Done") { isPresented = false }
+            }
+            .padding(12)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    if store.treeRows.isEmpty {
+                        Text("No entries yet.").foregroundStyle(.secondary).padding(12)
+                    }
+                    ForEach(store.treeRows) { row in
+                        HStack(spacing: 6) {
+                            // Linear sessions chain thousands of entries deep; keep the
+                            // indentation readable and print the real depth instead.
+                            Text(String(repeating: "  ", count: min(row.depth, 12)))
+                            if row.depth > 12 {
+                                Text("#\(row.depth)")
+                                    .font(.system(size: 9, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Text(row.isLeaf ? "●" : "○")
+                                .foregroundStyle(row.isLeaf ? Color.accentColor : .secondary)
+                                .font(.system(size: 8))
+                            Text(row.label)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(row.isLeaf ? .primary : .secondary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 2)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+        }
+        .frame(width: 620, height: 460)
+    }
+}
+
+private struct ForkSheet: View {
+    @ObservedObject var store: AppStore
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Fork from a message").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button("Cancel") { isPresented = false }
+            }
+            .padding(12)
+            Divider()
+            if store.forkOptions.isEmpty {
+                Text("No user messages to fork from yet.")
+                    .foregroundStyle(.secondary)
+                    .padding(16)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(store.forkOptions) { option in
+                            Button {
+                                isPresented = false
+                                store.fork(from: option)
+                            } label: {
+                                Text(option.text)
+                                    .font(.system(size: 11.5))
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: 620, height: 420)
     }
 }

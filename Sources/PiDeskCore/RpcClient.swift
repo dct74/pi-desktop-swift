@@ -37,6 +37,7 @@ public final class RpcClient {
 
     private let executable: URL
     private let workingDirectory: URL
+    private let baseArguments: [String]
     private let extraArguments: [String]
 
     private let lock = NSLock()
@@ -48,10 +49,23 @@ public final class RpcClient {
     private var closed = false
 
     private static let lineSeparator = UInt8(ascii: "\n")
+    /// Set PI_DESK_DEBUG=1 to trace framing on stderr.
+    private static let debugEnabled = ProcessInfo.processInfo.environment["PI_DESK_DEBUG"] == "1"
 
-    public init(executable: URL, workingDirectory: URL, extraArguments: [String] = []) {
+    private static func debug(_ message: @autoclosure () -> String) {
+        guard debugEnabled else { return }
+        FileHandle.standardError.write(Data("[rpc] \(message())\n".utf8))
+    }
+
+    public init(
+        executable: URL,
+        workingDirectory: URL,
+        baseArguments: [String] = ["--mode", "rpc"],
+        extraArguments: [String] = []
+    ) {
         self.executable = executable
         self.workingDirectory = workingDirectory
+        self.baseArguments = baseArguments
         self.extraArguments = extraArguments
     }
 
@@ -69,7 +83,7 @@ public final class RpcClient {
         let process = Process()
         process.executableURL = executable
         process.currentDirectoryURL = workingDirectory
-        process.arguments = ["--mode", "rpc"] + extraArguments
+        process.arguments = baseArguments + extraArguments
 
         var environment = ProcessInfo.processInfo.environment
         let binaryDirectory = executable.deletingLastPathComponent().path
@@ -130,6 +144,10 @@ public final class RpcClient {
     }
 
     /// Sends a command and waits for its response, returning the `data` object.
+    ///
+    /// The pending continuation is registered *before* the command is written:
+    /// local commands (clear_queue, get_fork_messages) can answer in
+    /// microseconds and the response would otherwise land before anyone listens.
     @discardableResult
     public func request(
         _ type: String,
@@ -140,26 +158,7 @@ public final class RpcClient {
         var command = payload
         command["type"] = type
         command["id"] = id
-
         let line = try encodeLine(command)
-
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            lock.lock()
-            guard let stdinHandle, !closed else {
-                lock.unlock()
-                continuation.resume(throwing: RpcError.notRunning)
-                return
-            }
-            stdinHandle.writeabilityHandler = nil
-            lock.unlock()
-
-            do {
-                try stdinHandle.write(contentsOf: line)
-                continuation.resume()
-            } catch {
-                continuation.resume(throwing: RpcError.spawnFailed(error.localizedDescription))
-            }
-        }
 
         return try await withCheckedThrowingContinuation { continuation in
             var resumed = false
@@ -170,13 +169,23 @@ public final class RpcClient {
             }
 
             lock.lock()
-            guard !closed else {
+            guard !closed, let stdinHandle else {
                 lock.unlock()
                 finish(.failure(RpcError.notRunning))
                 return
             }
             pending[id] = finish
             lock.unlock()
+
+            do {
+                try stdinHandle.write(contentsOf: line)
+            } catch {
+                lock.lock()
+                pending.removeValue(forKey: id)
+                lock.unlock()
+                finish(.failure(RpcError.spawnFailed(error.localizedDescription)))
+                return
+            }
 
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
                 guard let self else { return }
@@ -226,19 +235,34 @@ public final class RpcClient {
         }
         lock.unlock()
 
+        RpcClient.debug("ingested \(data.count) bytes -> \(lines.count) line(s)")
         for line in lines {
+            RpcClient.debug("line \(line.utf8.count) bytes")
             handleLine(line)
         }
     }
 
     private func handleLine(_ line: String) {
-        guard let data = line.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? JsonObject
-        else {
+        guard let data = line.data(using: .utf8) else {
+            RpcClient.debug("line could not be re-encoded as utf8 (\(line.utf8.count) bytes)")
+            return
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? JsonObject else {
+            do {
+                _ = try JSONSerialization.jsonObject(with: data)
+                RpcClient.debug("line parsed but top level is not an object (\(data.count) bytes)")
+            } catch {
+                let head = String(decoding: data.prefix(120), as: UTF8.self)
+                let tail = String(decoding: data.suffix(120), as: UTF8.self)
+                RpcClient.debug("json parse failed: \(error.localizedDescription) (\(data.count) bytes)")
+                RpcClient.debug("  head: \(head)")
+                RpcClient.debug("  tail: \(tail)")
+            }
             return
         }
 
         if object["type"] as? String == "response", let id = object["id"] as? String {
+            RpcClient.debug("response id=\(id) pending=\(pending.count)")
             lock.lock()
             let completion = pending.removeValue(forKey: id)
             lock.unlock()

@@ -2,6 +2,8 @@ import Foundation
 
 public enum PiSessionEvent: Sendable {
     case agentStarted
+    case queueUpdated(QueueSnapshot)
+    case compacted(String)
     case textDelta(String)
     case thinkingDelta(String)
     case agentFinished
@@ -89,6 +91,74 @@ public final class PiSessionController {
         _ = try await requireClient().request("abort")
     }
 
+    // MARK: - Model / thinking
+
+    public func availableModels() async throws -> [ModelOption] {
+        ProtocolParsers.models(from: try await requireClient().request("get_available_models"))
+    }
+
+    public func setModel(provider: String, modelId: String) async throws {
+        _ = try await requireClient().request("set_model", ["provider": provider, "modelId": modelId])
+    }
+
+    public func thinkingLevels() async throws -> [String] {
+        ProtocolParsers.thinkingLevels(from: try await requireClient().request("get_available_thinking_levels"))
+    }
+
+    public func setThinkingLevel(_ level: String) async throws {
+        _ = try await requireClient().request("set_thinking_level", ["level": level])
+    }
+
+    // MARK: - Queue
+
+    public func clearQueue() async throws -> QueueSnapshot {
+        ProtocolParsers.queue(from: try await requireClient().request("clear_queue"))
+    }
+
+    /// While a run is active pi requires an explicit streaming behaviour.
+    public func sendPromptWhileStreaming(_ text: String, behavior: StreamingBehavior) async throws {
+        _ = try await requireClient().request(
+            "prompt",
+            ["message": text, "streamingBehavior": behavior.rawValue],
+            timeout: 30
+        )
+    }
+
+    // MARK: - Session structure
+
+    public func compact(instructions: String? = nil) async throws {
+        var payload: JsonObject = [:]
+        if let instructions, !instructions.trimmingCharacters(in: .whitespaces).isEmpty {
+            payload["instructions"] = instructions
+        }
+        _ = try await requireClient().request("compact", payload, timeout: 300)
+    }
+
+    public func setAutoCompaction(_ enabled: Bool) async throws {
+        _ = try await requireClient().request("set_auto_compaction", ["enabled": enabled])
+    }
+
+    public func forkOptions() async throws -> [ForkOption] {
+        ProtocolParsers.forkOptions(from: try await requireClient().request("get_fork_messages"))
+    }
+
+    /// Forks from a previous user message; returns the text of that message.
+    @discardableResult
+    public func fork(entryId: String) async throws -> (text: String, cancelled: Bool) {
+        let data = try await requireClient().request("fork", ["entryId": entryId])
+        return ((data["text"] as? String) ?? "", (data["cancelled"] as? Bool) ?? false)
+    }
+
+    public func cloneSession() async throws -> Bool {
+        let data = try await requireClient().request("clone")
+        return (data["cancelled"] as? Bool) ?? false
+    }
+
+    /// Uses `get_entries` rather than `get_tree`: see SessionTreeBuilder.
+    public func sessionTree() async throws -> [SessionTreeRow] {
+        SessionTreeBuilder.rows(from: try await requireClient().request("get_entries"))
+    }
+
     // MARK: - Events
 
     private func handle(_ event: JsonObject) {
@@ -122,6 +192,13 @@ public final class PiSessionController {
 
         case "agent_end":
             emit(.agentFinished)
+
+        case "queue_update":
+            emit(.queueUpdated(ProtocolParsers.queue(from: event)))
+
+        case "compaction_end":
+            let summary = (event["summary"] as? String) ?? "Context compacted"
+            emit(.compacted(summary))
 
         case "extension_ui_request":
             handleExtensionUI(event)

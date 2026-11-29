@@ -66,6 +66,16 @@ final class AppStore: ObservableObject {
     @Published private(set) var status = ""
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var modelLabel = ""
+    @Published private(set) var models: [ModelOption] = []
+    @Published private(set) var currentProvider = ""
+    @Published private(set) var currentModelId = ""
+    @Published private(set) var thinkingLevels: [String] = []
+    @Published private(set) var currentThinking = ""
+    @Published private(set) var queue = QueueSnapshot()
+    @Published private(set) var treeRows: [SessionTreeRow] = []
+    @Published private(set) var forkOptions: [ForkOption] = []
+    @Published private(set) var autoCompaction = true
+    @Published var sendAsSteer = false
     @Published var selectedSessionPath: URL?
     @Published var composerText = ""
 
@@ -101,7 +111,10 @@ final class AppStore: ObservableObject {
         phase = .ready
         status = "pi \(binary.url.lastPathComponent) · \(binary.source)"
         refreshSessions()
-        Task { await refreshState() }
+        Task {
+            await refreshState()
+            await refreshCatalog()
+        }
     }
 
     func refreshSessions() {
@@ -155,13 +168,20 @@ final class AppStore: ObservableObject {
         let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let controller, !isStreaming else { return }
         composerText = ""
-        isStreaming = true
+        let wasStreaming = isStreaming
+        if !wasStreaming { isStreaming = true }
         streamingText = ""
         messages.append(ChatMessage(id: "local-\(UUID().uuidString)", role: .user, text: text))
 
+        let steer = sendAsSteer
         Task {
             do {
-                try await controller.sendPrompt(text)
+                if isStreaming {
+                    try await controller.sendPromptWhileStreaming(text, behavior: steer ? .steer : .followUp)
+                    status = steer ? "Queued (steer) — delivered after the current tool calls" : "Queued (follow-up)"
+                } else {
+                    try await controller.sendPrompt(text)
+                }
             } catch {
                 isStreaming = false
                 status = error.localizedDescription
@@ -172,6 +192,142 @@ final class AppStore: ObservableObject {
     func abort() {
         guard let controller else { return }
         Task { try? await controller.abort() }
+    }
+
+    // MARK: - M3 actions
+
+    var modelsByProvider: [(provider: String, models: [ModelOption])] {
+        Dictionary(grouping: models, by: \.provider)
+            .map { (provider: $0.key, models: $0.value.sorted { $0.name < $1.name }) }
+            .sorted { $0.provider < $1.provider }
+    }
+
+    func selectModel(_ model: ModelOption) {
+        guard let controller else { return }
+        Task {
+            do {
+                try await controller.setModel(provider: model.provider, modelId: model.id)
+                await refreshState()
+                status = "Model → \(model.name)"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func selectThinkingLevel(_ level: String) {
+        guard let controller else { return }
+        Task {
+            do {
+                try await controller.setThinkingLevel(level)
+                await refreshState()
+                status = "Thinking → \(level)"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func clearQueue() {
+        guard let controller else { return }
+        Task {
+            do {
+                let cleared = try await controller.clearQueue()
+                queue = QueueSnapshot()
+                status = cleared.total > 0 ? "Cleared \(cleared.total) queued message(s)" : "Queue already empty"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func compactContext() {
+        guard let controller, !isStreaming else { return }
+        status = "Compacting…"
+        Task {
+            do {
+                try await controller.compact()
+                status = "Context compacted"
+                await reloadMessages()
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func toggleAutoCompaction() {
+        guard let controller else { return }
+        let next = !autoCompaction
+        Task {
+            do {
+                try await controller.setAutoCompaction(next)
+                autoCompaction = next
+                status = "Auto-compaction \(next ? "on" : "off")"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func loadSessionTree() {
+        guard let controller else { return }
+        Task {
+            do {
+                treeRows = try await controller.sessionTree()
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func loadForkOptions() {
+        guard let controller else { return }
+        Task {
+            do {
+                forkOptions = try await controller.forkOptions()
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func fork(from option: ForkOption) {
+        guard let controller else { return }
+        Task {
+            do {
+                let result = try await controller.fork(entryId: option.id)
+                if result.cancelled {
+                    status = "Fork cancelled"
+                    return
+                }
+                composerText = result.text
+                await reloadMessages()
+                await refreshState()
+                refreshSessions()
+                status = "Forked — the original prompt is back in the composer"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func cloneCurrentSession() {
+        guard let controller else { return }
+        Task {
+            do {
+                let cancelled = try await controller.cloneSession()
+                if cancelled {
+                    status = "Clone cancelled"
+                    return
+                }
+                await reloadMessages()
+                await refreshState()
+                refreshSessions()
+                status = "Session cloned"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
     }
 
     // MARK: - Commands
@@ -186,11 +342,34 @@ final class AppStore: ObservableObject {
                 modelLabel = provider.isEmpty ? id : "\(id) · \(provider)"
             }
             isStreaming = (state["isStreaming"] as? Bool) ?? false
+            autoCompaction = (state["autoCompactionEnabled"] as? Bool) ?? autoCompaction
+            currentThinking = (state["thinkingLevel"] as? String) ?? currentThinking
+            if let model = state["model"] as? JsonObject {
+                currentProvider = (model["provider"] as? String) ?? ""
+                currentModelId = (model["id"] as? String) ?? ""
+            }
+            if let pending = state["pendingMessageCount"] as? Int, pending == 0 {
+                queue = QueueSnapshot()
+            }
             if let sessionFile = state["sessionFile"] as? String, !sessionFile.isEmpty {
                 currentSessionPath = URL(fileURLWithPath: sessionFile)
             }
         } catch {
             status = error.localizedDescription
+        }
+    }
+
+    func refreshCatalog() async {
+        guard let controller else { return }
+        do {
+            models = try await controller.availableModels()
+        } catch {
+            status = error.localizedDescription
+        }
+        do {
+            thinkingLevels = try await controller.thinkingLevels()
+        } catch {
+            // Levels are cosmetic; keep whatever we had.
         }
     }
 
@@ -214,6 +393,13 @@ final class AppStore: ObservableObject {
 
         case .thinkingDelta:
             break
+
+        case let .queueUpdated(snapshot):
+            queue = snapshot
+
+        case let .compacted(summary):
+            status = summary
+            Task { await reloadMessages() }
 
         case .agentFinished:
             isStreaming = false
