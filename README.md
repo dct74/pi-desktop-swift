@@ -17,8 +17,8 @@ drops the web layer:
 
 | | Tauri shell | Pi Desk |
 |---|---|---|
-| Bundle | 16.6 MB | ~0.7 MB binary |
-| Resident | ~170 MB | SwiftUI + AppKit, no WebKit |
+| Bundle | 16.6 MB | 0.66 MB |
+| Memory (`phys_footprint`) | 52 MB app + 17 GPU + 92 WebContent + 7 Networking ≈ **168 MB** | **96 MB** (single process) |
 | Session open | ~0.45 s | dominated by `pi` startup (~0.4 s) |
 
 Sessions, extensions, skills, credentials and settings stay in `~/.pi/agent`, shared with
