@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ToolCallSummary: Identifiable, Sendable {
+public struct ToolCallSummary: Identifiable, Sendable, Equatable {
     public let id: String
     public let name: String
     public let arguments: String
@@ -12,7 +12,7 @@ public struct ToolCallSummary: Identifiable, Sendable {
     }
 }
 
-public struct ChatMessage: Identifiable, Sendable {
+public struct ChatMessage: Identifiable, Sendable, Equatable {
     public enum Role: String, Sendable {
         case user
         case assistant
@@ -27,6 +27,8 @@ public struct ChatMessage: Identifiable, Sendable {
     public let thinking: String
     public let toolCalls: [ToolCallSummary]
     public let toolName: String?
+    /// Present on `toolResult` messages: links the result back to its call.
+    public let toolCallId: String?
     public let isError: Bool
 
     public init(
@@ -36,6 +38,7 @@ public struct ChatMessage: Identifiable, Sendable {
         thinking: String = "",
         toolCalls: [ToolCallSummary] = [],
         toolName: String? = nil,
+        toolCallId: String? = nil,
         isError: Bool = false
     ) {
         self.id = id
@@ -44,6 +47,7 @@ public struct ChatMessage: Identifiable, Sendable {
         self.thinking = thinking
         self.toolCalls = toolCalls
         self.toolName = toolName
+        self.toolCallId = toolCallId
         self.isError = isError
     }
 }
@@ -95,6 +99,7 @@ public enum MessageParser {
         }
 
         let toolName = entry["toolName"] as? String
+        let toolCallId = entry["toolCallId"] as? String
         let isError = (entry["isError"] as? Bool) ?? false
 
         if role == .toolResult && text.isEmpty {
@@ -111,6 +116,7 @@ public enum MessageParser {
             thinking: thinking,
             toolCalls: toolCalls,
             toolName: toolName,
+            toolCallId: toolCallId,
             isError: isError
         )
     }

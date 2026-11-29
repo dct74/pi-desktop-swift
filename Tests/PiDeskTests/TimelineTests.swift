@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import PiDeskCore
+
+@Suite("timeline folding")
+struct TimelineTests {
+    private func assistant(_ id: String, text: String = "", calls: [(String, String, String)] = []) -> ChatMessage {
+        ChatMessage(
+            id: id,
+            role: .assistant,
+            text: text,
+            toolCalls: calls.map { ToolCallSummary(id: $0.0, name: $0.1, arguments: $0.2) }
+        )
+    }
+
+    private func toolResult(_ id: String, callId: String, text: String, isError: Bool = false) -> ChatMessage {
+        ChatMessage(id: id, role: .toolResult, text: text, toolName: "bash", toolCallId: callId, isError: isError)
+    }
+
+    @Test("consecutive tool calls fold into one workflow with results attached")
+    func foldsToolRuns() {
+        let rows = TimelineBuilder.build([
+            ChatMessage(id: "u1", role: .user, text: "list files"),
+            assistant("a1", calls: [("c1", "bash", #"{"command":"ls"}"#)]),
+            toolResult("r1", callId: "c1", text: "a.txt"),
+            assistant("a2", calls: [("c2", "read", #"{"path":"a.txt"}"#)]),
+            toolResult("r2", callId: "c2", text: "contents", isError: true),
+            assistant("a3", text: "done"),
+        ])
+
+        // The closing "done" text belongs to the card, so: user row + workflow row.
+        #expect(rows.count == 2)
+        guard case let .workflow(workflow) = rows[1] else {
+            Issue.record("expected a workflow row, got \(rows[1])")
+            return
+        }
+        #expect(workflow.calls.count == 2)
+        #expect(workflow.calls[0].result == "a.txt")
+        #expect(workflow.calls[1].result == "contents")
+        #expect(workflow.calls[1].isError)
+        #expect(workflow.isError)
+        #expect(workflow.finalText == "done")
+    }
+
+    @Test("assistant text without tools stays a plain message")
+    func plainAssistantMessage() {
+        let rows = TimelineBuilder.build([
+            ChatMessage(id: "u1", role: .user, text: "hi"),
+            assistant("a1", text: "hello"),
+        ])
+        #expect(rows.count == 2)
+        if case .message = rows[1] {} else { Issue.record("expected a message row") }
+    }
+
+    @Test("an orphan tool result becomes its own row")
+    func orphanToolResult() {
+        let rows = TimelineBuilder.build([toolResult("r1", callId: "missing", text: "stray")])
+        #expect(rows.count == 1)
+        if case .message = rows[0] {} else { Issue.record("expected a message row") }
+    }
+
+    @Test("a new user turn closes the running workflow")
+    func userTurnFlushesWorkflow() {
+        let rows = TimelineBuilder.build([
+            assistant("a1", calls: [("c1", "bash", "{}")]),
+            ChatMessage(id: "u2", role: .user, text: "next"),
+            assistant("a2", calls: [("c2", "bash", "{}")]),
+        ])
+        #expect(rows.count == 3)
+        if case .workflow = rows[0] {} else { Issue.record("expected workflow first") }
+        if case .message = rows[1] {} else { Issue.record("expected user message second") }
+        if case .workflow = rows[2] {} else { Issue.record("expected workflow third") }
+    }
+
+    @Test("argument preview prefers the interesting key")
+    func argumentPreview() {
+        let call = ToolCallEntry(id: "c", name: "bash", arguments: #"{"timeout":10,"command":"npm test"}"#)
+        #expect(call.argumentPreview == "npm test")
+        let pathCall = ToolCallEntry(id: "c2", name: "read", arguments: #"{"path":"/tmp/x.txt"}"#)
+        #expect(pathCall.argumentPreview == "/tmp/x.txt")
+    }
+}
+
+@Suite("markdown splitting")
+struct MarkdownSplitterTests {
+    @Test("splits prose and fenced code")
+    func splitsBlocks() {
+        let text = """
+        Here is the fix:
+
+        ```swift
+        let x = 1
+        ```
+
+        That should do it.
+        """
+        let blocks = MarkdownSplitter.split(text)
+        #expect(blocks.count == 3)
+        guard case let .prose(intro) = blocks[0] else { Issue.record("expected prose"); return }
+        #expect(intro.contains("Here is the fix"))
+        guard case let .code(language, code) = blocks[1] else { Issue.record("expected code"); return }
+        #expect(language == "swift")
+        #expect(code == "let x = 1")
+        guard case let .prose(outro) = blocks[2] else { Issue.record("expected prose"); return }
+        #expect(outro.contains("That should do it"))
+    }
+
+    @Test("plain text is a single prose block")
+    func plainText() {
+        #expect(MarkdownSplitter.split("hello") == [.prose("hello")])
+        #expect(MarkdownSplitter.split("").isEmpty)
+    }
+
+    @Test("an unterminated fence still renders as code")
+    func unterminatedFence() {
+        let blocks = MarkdownSplitter.split("intro\n```bash\nls -la")
+        #expect(blocks.count == 2)
+        guard case let .code(language, code) = blocks[1] else { Issue.record("expected code"); return }
+        #expect(language == "bash")
+        #expect(code == "ls -la")
+    }
+}
+
+@Suite("code highlighting")
+struct HighlighterTests {
+    private func kinds(_ code: String, _ language: String) -> [(String, HighlightKind)] {
+        let ns = code as NSString
+        return CodeHighlighter.spans(in: code, language: language).map { span in
+            (ns.substring(with: span.range), span.kind)
+        }
+    }
+
+    @Test("swift keywords and strings are highlighted")
+    func swiftTokens() {
+        let tokens = kinds(#"let name = "pi""#, "swift")
+        #expect(tokens.contains { $0.0 == "let" && $0.1 == .keyword })
+        #expect(tokens.contains { $0.0 == #""pi""# && $0.1 == .string })
+    }
+
+    @Test("line comments win over keywords")
+    func commentWins() {
+        let tokens = kinds("# let this is a comment", "bash")
+        #expect(tokens.contains { $0.0.hasPrefix("# let this") && $0.1 == .comment })
+    }
+
+    @Test("numbers are detected")
+    func numbers() {
+        let tokens = kinds("const x = 42;", "typescript")
+        #expect(tokens.contains { $0.0 == "42" && $0.1 == .number })
+    }
+
+    @Test("unknown language falls back to the default rule set")
+    func unknownLanguage() {
+        #expect(kinds("plain words here", "brainfuck").isEmpty)
+    }
+}

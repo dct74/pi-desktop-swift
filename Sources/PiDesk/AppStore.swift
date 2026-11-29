@@ -13,15 +13,53 @@ final class AppStore: ObservableObject {
 
     @Published private(set) var sessions: [SessionSummary] = []
     @Published private(set) var messages: [ChatMessage] = []
-    /// Rows handed to the list; long sessions render their tail first (M2 adds paging).
-    static let visibleMessageLimit = 200
+    /// How many timeline rows are rendered; grows by `pageSize` when the top is reached.
+    @Published private(set) var visibleRowCount = 60
+    static let pageSize = 60
 
-    var visibleMessages: [ChatMessage] {
-        messages.count <= Self.visibleMessageLimit ? messages : Array(messages.suffix(Self.visibleMessageLimit))
+    /// Timeline rows for the current transcript (workflows folded, results attached).
+    var rows: [TimelineRow] {
+        TimelineBuilder.build(messages)
     }
 
-    var hiddenMessageCount: Int {
-        max(0, messages.count - Self.visibleMessageLimit)
+    var visibleRows: [TimelineRow] {
+        let all = rows
+        return all.count <= visibleRowCount ? all : Array(all.suffix(visibleRowCount))
+    }
+
+    var hiddenRowCount: Int {
+        max(0, rows.count - visibleRowCount)
+    }
+
+    func loadEarlierRows() {
+        guard hiddenRowCount > 0 else { return }
+        visibleRowCount += Self.pageSize
+    }
+
+    func resetPaging() {
+        visibleRowCount = Self.pageSize
+        expandedThinking.removeAll()
+        expandedWorkflows.removeAll()
+        expandedToolCalls.removeAll()
+    }
+
+    // Expansion state lives here because the CLT toolchain has no SwiftUI macros (@State).
+    @Published private(set) var expandedThinking: Set<String> = []
+    @Published private(set) var expandedWorkflows: Set<String> = []
+    @Published private(set) var expandedToolCalls: Set<String> = []
+
+    func toggleThinking(_ id: String) { toggle(&expandedThinking, id) }
+    func toggleWorkflow(_ id: String) { toggle(&expandedWorkflows, id) }
+    func toggleToolCall(_ id: String) { toggle(&expandedToolCalls, id) }
+
+    private func toggle(_ set: inout Set<String>, _ value: String) {
+        let snapshot = set
+        if snapshot.contains(value) {
+            set.remove(value)
+        } else {
+            set.insert(value)
+        }
+        objectWillChange.send()
     }
     @Published private(set) var streamingText = ""
     @Published private(set) var isStreaming = false
@@ -83,6 +121,7 @@ final class AppStore: ObservableObject {
         messages = []
         streamingText = ""
         isStreaming = false
+        resetPaging()
         status = "Opening \(session.title)…"
         do {
             try await controller.switchSession(path: session.path)
@@ -103,6 +142,7 @@ final class AppStore: ObservableObject {
                 selectedSessionPath = nil
                 messages = []
                 streamingText = ""
+                resetPaging()
                 await refreshState()
                 status = "New session"
             } catch {

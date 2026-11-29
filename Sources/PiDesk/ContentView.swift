@@ -112,16 +112,38 @@ private struct MessageList: View {
                         .foregroundStyle(.secondary)
                         .padding(.top, 40)
                 }
-                if store.hiddenMessageCount > 0 {
-                    Text("\(store.hiddenMessageCount) earlier messages hidden")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                if store.hiddenRowCount > 0 {
+                    Button {
+                        store.loadEarlierRows()
+                    } label: {
+                        Text("Load \(min(store.hiddenRowCount, AppStore.pageSize)) earlier entries")
+                            .font(.system(size: 10.5))
+                            .padding(.vertical, 3)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .onAppear { store.loadEarlierRows() }
                 }
-                ForEach(store.visibleMessages) { message in
-                    MessageRow(message: message)
+                ForEach(store.visibleRows) { row in
+                    switch row {
+                    case let .message(message):
+                        MessageRow(message: message, store: store)
+                    case let .workflow(workflow):
+                        WorkflowCard(
+                            workflow: workflow,
+                            isExpanded: store.expandedWorkflows.contains(workflow.id),
+                            expandedCallIds: store.expandedToolCalls,
+                            onToggle: { store.toggleWorkflow(workflow.id) },
+                            onToggleCall: { store.toggleToolCall($0) }
+                        )
+                    }
                 }
                 if !store.streamingText.isEmpty {
-                    MessageRow(message: ChatMessage(id: "streaming", role: .assistant, text: store.streamingText))
+                    MessageRow(
+                        message: ChatMessage(id: "streaming", role: .assistant, text: store.streamingText),
+                        store: store
+                    )
                 }
                 if store.isStreaming {
                     HStack(spacing: 6) {
@@ -139,6 +161,7 @@ private struct MessageList: View {
 
 private struct MessageRow: View {
     let message: ChatMessage
+    @ObservedObject var store: AppStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -148,14 +171,23 @@ private struct MessageRow: View {
                     .foregroundStyle(labelColor)
                 Spacer()
             }
-            if !message.text.isEmpty {
-                Text(message.text)
-                    .textSelection(.enabled)
-                    .font(.system(size: 12.5))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if !message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ThinkingView(
+                    text: message.thinking,
+                    isExpanded: store.expandedThinking.contains(message.id),
+                    onToggle: { store.toggleThinking(message.id) }
+                )
             }
-            ForEach(message.toolCalls) { call in
-                ToolCallRow(call: call)
+            if !message.text.isEmpty {
+                if message.role == .assistant {
+                    MarkdownText(text: message.text)
+                } else {
+                    Text(message.text)
+                        .textSelection(.enabled)
+                        .font(.system(size: 12.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .padding(.vertical, 2)
@@ -164,7 +196,7 @@ private struct MessageRow: View {
     private var label: String {
         switch message.role {
         case .user: return "YOU"
-        case .assistant: return message.toolCalls.isEmpty ? "PI" : "PI · TOOLS"
+        case .assistant: return "PI"
         case .toolResult: return message.toolName?.uppercased() ?? "TOOL RESULT"
         case .system: return "SYSTEM"
         case .custom: return "CUSTOM"
@@ -177,28 +209,6 @@ private struct MessageRow: View {
         case .toolResult: return message.isError ? .red : .secondary
         default: return .secondary
         }
-    }
-}
-
-private struct ToolCallRow: View {
-    let call: ToolCallSummary
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            Text("▸")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-            Text(call.name)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-            Text(call.arguments)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .truncationMode(.tail)
-        }
-        .padding(6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
