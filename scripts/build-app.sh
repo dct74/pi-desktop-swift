@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 CONFIG="${1:-release}"
 APP_NAME="Pi Desk"
 BUNDLE_ID="dev.dct74.pidesk"
-VERSION="0.3.5"
+VERSION="0.3.6"
 
 echo "==> swift build -c $CONFIG"
 swift build -c "$CONFIG"
@@ -18,6 +18,9 @@ APP_DIR="build/$APP_NAME.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/PiDesk" "$APP_DIR/Contents/MacOS/PiDesk"
+if [ -f "assets/AppIcon.icns" ]; then
+    cp "assets/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+fi
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,6 +28,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key><string>$APP_NAME</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleDisplayName</key><string>$APP_NAME</string>
     <key>CFBundleExecutable</key><string>PiDesk</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
