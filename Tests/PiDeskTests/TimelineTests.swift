@@ -189,3 +189,53 @@ struct MarkdownBlockTests {
         #expect(blocks == [.code(language: "bash", text: "# not a heading\n- not a bullet")])
     }
 }
+
+@Suite("markdown tables")
+struct MarkdownTableTests {
+    @Test("header, separator and rows are parsed")
+    func parsesTable() {
+        let text = """
+        Results:
+
+        | Name | Value |
+        | --- | ---: |
+        | alpha | 1 |
+        | beta | 2 |
+
+        done
+        """
+        let blocks = MarkdownSplitter.split(text)
+        #expect(blocks.count == 3)
+        guard case let .table(header, rows) = blocks[1] else {
+            Issue.record("expected a table, got \(blocks[1])")
+            return
+        }
+        #expect(header == ["Name", "Value"])
+        #expect(rows == [["alpha", "1"], ["beta", "2"]])
+    }
+
+    @Test("cells are trimmed and short rows are padded")
+    func padsRows() {
+        let blocks = MarkdownSplitter.split("| a | b |\n| --- | --- |\n| 1 |\n| x | y | z |")
+        guard case let .table(header, rows) = blocks.first else {
+            Issue.record("expected a table")
+            return
+        }
+        #expect(header == ["a", "b"])
+        #expect(rows == [["1", ""], ["x", "y"]])
+    }
+
+    @Test("a table without a separator stays prose")
+    func needsSeparator() {
+        let blocks = MarkdownSplitter.split("| a | b |\n| c | d |")
+        #expect(blocks == [.prose("| a | b |\n| c | d |")])
+    }
+
+    @Test("alignment markers are accepted in the separator")
+    func alignmentMarkers() {
+        #expect(MarkdownSplitter.isSeparatorRow("|:---|---:|:---:|"))
+        #expect(!MarkdownSplitter.isSeparatorRow("| a | b |"))
+        let blocks = MarkdownSplitter.split("| l | c |\n|:--|:-:|\n| 1 | 2 |")
+        #expect(blocks == [.table(header: ["l", "c"], rows: [["1", "2"]])])
+    }
+}

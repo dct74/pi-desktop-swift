@@ -54,6 +54,9 @@ struct MarkdownText: View {
             }
             .padding(.vertical, 1)
 
+        case let .table(header, rows):
+            MarkdownTable(header: header, rows: rows)
+
         case let .code(language, code):
             CodeBlockView(
                 language: language,
@@ -197,7 +200,7 @@ struct CodeBlockView: View {
     let language: String?
     let code: String
     let identifier: String
-    let store: AppStore
+    @ObservedObject var store: AppStore
 
     private var justCopied: Bool { store.copiedBlockId == identifier }
 
@@ -269,5 +272,48 @@ struct CodeBlockView: View {
         case .comment: return Color(nsColor: .tertiaryLabelColor)
         case .number: return Color(red: 0.85, green: 0.55, blue: 0.25)
         }
+    }
+}
+
+/// Simple grid for GitHub-style tables: header row, zebra-free body, horizontal
+/// scroll when the table is wider than the transcript.
+struct MarkdownTable: View {
+    let header: [String]
+    let rows: [[String]]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(header.enumerated()), id: \.offset) { index, cell in
+                        Text(MarkdownText.attributed(cell))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.primary.opacity(0.05))
+                    }
+                }
+                Divider()
+                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            Text(MarkdownText.attributed(cell))
+                                .font(.system(size: 11.5))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    if rowIndex < rows.count - 1 {
+                        Divider().opacity(0.5)
+                    }
+                }
+            }
+            .textSelection(.enabled)
+            .padding(.vertical, 2)
+        }
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
     }
 }

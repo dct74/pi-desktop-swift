@@ -7,6 +7,7 @@ public enum MarkdownBlock: Equatable, Sendable {
     case bullet(String)
     case numbered(marker: String, text: String)
     case quote(String)
+    case table(header: [String], rows: [[String]])
 }
 
 /// Splits assistant output into prose and fenced code blocks. Deliberately small:
@@ -14,13 +15,14 @@ public enum MarkdownBlock: Equatable, Sendable {
 /// highlighted view, so all this needs to do is find the fences.
 public enum MarkdownSplitter {
     /// Splits assistant output into blocks the UI can style: fenced code,
-    /// ATX headings, bullet/numbered lists, quotes and plain prose.
+    /// tables, ATX headings, bullet/numbered lists, quotes and plain prose.
     public static func split(_ text: String) -> [MarkdownBlock] {
         guard !text.isEmpty else { return [] }
 
         var blocks: [MarkdownBlock] = []
         var prose: [String] = []
         var code: [String] = []
+        var tableRows: [String] = []
         var language: String?
         var inCode = false
 
@@ -39,10 +41,21 @@ public enum MarkdownSplitter {
             inCode = false
         }
 
+        func flushTable() {
+            guard !tableRows.isEmpty else { return }
+            if let table = parseTable(tableRows) {
+                blocks.append(table)
+            } else {
+                prose.append(contentsOf: tableRows)
+            }
+            tableRows.removeAll()
+        }
+
         for line in text.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
             if trimmed.hasPrefix("```") {
+                flushTable()
                 if inCode {
                     flushCode()
                 } else {
@@ -56,6 +69,21 @@ public enum MarkdownSplitter {
 
             if inCode {
                 code.append(line)
+                continue
+            }
+
+            // A table keeps collecting pipe rows until something else shows up.
+            if !tableRows.isEmpty {
+                if isTableStart(trimmed) {
+                    tableRows.append(trimmed)
+                    continue
+                }
+                flushTable()
+            }
+
+            if isTableStart(trimmed) {
+                flushProse()
+                tableRows = [trimmed]
                 continue
             }
 
@@ -91,12 +119,60 @@ public enum MarkdownSplitter {
             prose.append(line)
         }
 
+        flushTable()
         if inCode {
             flushCode()
         } else {
             flushProse()
         }
         return blocks
+    }
+
+    static func isTableStart(_ line: String) -> Bool {
+        line.hasPrefix("|") && line.filter { $0 == "|" }.count >= 2
+    }
+
+    /// Parses `| a | b |` header + `|---|:--:|` separator + rows.
+    public static func parseTable(_ lines: [String]) -> MarkdownBlock? {
+        guard lines.count >= 2 else { return nil }
+        let header = tableCells(lines[0])
+        guard !header.isEmpty else { return nil }
+        guard isSeparatorRow(lines[1]), tableCells(lines[1]).count == header.count else { return nil }
+
+        var rows: [[String]] = []
+        for line in lines.dropFirst(2) {
+            let cells = tableCells(line)
+            guard !cells.isEmpty else { continue }
+            var padded = cells
+            if padded.count < header.count {
+                padded.append(contentsOf: Array(repeating: "", count: header.count - padded.count))
+            } else if padded.count > header.count {
+                padded = Array(padded.prefix(header.count))
+            }
+            rows.append(padded)
+        }
+        return .table(header: header, rows: rows)
+    }
+
+    static func tableCells(_ line: String) -> [String] {
+        var trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix("|") else { return [] }
+        trimmed.removeFirst()
+        if trimmed.hasSuffix("|") { trimmed.removeLast() }
+        return trimmed
+            .split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    static func isSeparatorRow(_ line: String) -> Bool {
+        let cells = tableCells(line)
+        guard !cells.isEmpty else { return false }
+        return cells.allSatisfy { cell in
+            let stripped = cell.replacingOccurrences(of: " ", with: "")
+            guard !stripped.isEmpty else { return false }
+            let withoutColons = stripped.replacingOccurrences(of: ":", with: "")
+            return !withoutColons.isEmpty && withoutColons.allSatisfy { $0 == "-" }
+        }
     }
 
     static func parseHeading(_ line: String) -> MarkdownBlock? {
