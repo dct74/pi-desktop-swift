@@ -139,10 +139,6 @@ struct SettingsSheet: View {
                             .disabled(store.checkingUpdates)
                         }
                         .font(.system(size: 11.5))
-                        Text("Notifications: \(NotificationPresenter.shared.statusDescription) — Pi Desk shows an in-app banner when the system refuses (unsigned builds cannot post alerts).")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                         if let info = store.updateInfo {
                             Text("pi: \(info.currentVersion ?? "unknown") · latest: \(info.latestVersion ?? "unknown")")
                                 .font(.system(size: 11, design: .monospaced))

@@ -4,7 +4,8 @@ A native macOS front-end for the [Pi coding agent](https://github.com/earendil-w
 written in SwiftUI. It speaks the `pi --mode rpc` protocol directly — no Node, no WebView,
 no Tauri.
 
-> Status: **M5**. Session browser, transcript with markdown/code highlighting, folded tool
+> Status: **M5**. Launching starts a fresh session; the sidebar is there when you
+> want an old one. Session browser, transcript with markdown/code highlighting, folded tool
 > workflows, model + thinking pickers, queueing (steer/follow-up), compaction, fork/clone,
 > session tree, docked command terminal, settings, update checks, extension dialogs
 > (select/confirm/input/editor), file preview and finish notifications. Still missing:

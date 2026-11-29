@@ -65,6 +65,7 @@ private struct SessionSidebar: View {
                             ForEach(group.sessions) { session in
                                 SessionRow(session: session)
                                     .tag(Optional(session.path))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         store.selectedSessionPath = session.path
@@ -123,6 +124,8 @@ private struct SessionRow: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
@@ -148,6 +151,29 @@ private struct MessageList: View {
     @ObservedObject var store: AppStore
 
     var body: some View {
+        ScrollViewReader { proxy in
+            scrollContent
+                .onAppear { scrollToBottom(proxy, animated: false) }
+                .onChange(of: store.scrollAnchorId) { _, _ in
+                    scrollToBottom(proxy, animated: true)
+                }
+        }
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let anchor = store.visibleRows.last?.id ?? (store.streamingText.isEmpty ? nil : streamingAnchor) else { return }
+        DispatchQueue.main.async {
+            if animated {
+                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(anchor, anchor: .bottom) }
+            } else {
+                proxy.scrollTo(anchor, anchor: .bottom)
+            }
+        }
+    }
+
+    private var streamingAnchor: String { "streaming-row" }
+
+    private var scrollContent: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if store.messages.isEmpty && store.streamingText.isEmpty {
@@ -188,6 +214,7 @@ private struct MessageList: View {
                         message: ChatMessage(id: "streaming", role: .assistant, text: store.streamingText),
                         store: store
                     )
+                    .id(streamingAnchor)
                 }
                 if store.isStreaming {
                     HStack(spacing: 6) {

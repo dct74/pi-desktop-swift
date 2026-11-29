@@ -15,6 +15,8 @@ final class AppStore: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
     /// How many timeline rows are rendered; grows by `pageSize` when the top is reached.
     @Published private(set) var visibleRowCount = 60
+    /// Bumped whenever the visible tail changes, so the list can follow it.
+    @Published private(set) var scrollAnchorId = 0
     static let pageSize = 60
 
     /// Timeline rows for the current transcript (workflows folded, results attached).
@@ -34,6 +36,11 @@ final class AppStore: ObservableObject {
     func loadEarlierRows() {
         guard hiddenRowCount > 0 else { return }
         visibleRowCount += Self.pageSize
+    }
+
+    /// Called after the list has paged so the view can re-anchor.
+    func noteContentChanged() {
+        scrollAnchorId += 1
     }
 
     func resetPaging() {
@@ -137,15 +144,13 @@ final class AppStore: ObservableObject {
             await refreshState()
             await refreshCatalog()
         }
+        status = "New session"
     }
 
     func refreshSessions() {
-        let loaded = sessionStore.listSessions()
-        sessions = loaded
-        if currentSessionPath == nil, let first = loaded.first {
-            selectedSessionPath = first.path
-            Task { await open(session: first) }
-        }
+        // Launching always starts on a fresh session: the sidebar is there to
+        // pick from, but nothing is opened behind the user's back.
+        sessions = sessionStore.listSessions()
     }
 
     func open(session: SessionSummary) async {
@@ -161,6 +166,7 @@ final class AppStore: ObservableObject {
         do {
             try await controller.switchSession(path: session.path)
             messages = try await controller.messages()
+            scrollAnchorId += 1
             await refreshState()
             status = session.cwd
         } catch {
@@ -228,14 +234,6 @@ final class AppStore: ObservableObject {
     func preview(_ path: String) {
         let expanded = (path as NSString).expandingTildeInPath
         previewFile = FilePreview.load(path: expanded)
-    }
-
-    /// System notifications are unavailable for an ad-hoc signed build, so the
-    /// in-app banner is the primary path and the banner/dock bounce cover the rest.
-    func notifyFinished(title: String, body: String, isError: Bool) {
-        NotificationPresenter.shared.post(title: title, body: body, activateOnClick: true)
-        ToastPresenter.shared.show(title: title, body: body)
-        NSApp.requestUserAttention(isError ? .criticalRequest : .informationalRequest)
     }
 
     func statusLine() -> String {
@@ -526,6 +524,9 @@ final class AppStore: ObservableObject {
             streamingText = ""
 
         case let .textDelta(delta):
+            if streamingText.isEmpty {
+                scrollAnchorId += 1
+            }
             streamingText += delta
 
         case .thinkingDelta:
@@ -549,9 +550,8 @@ final class AppStore: ObservableObject {
                 }
             }
 
-        case let .extensionNotify(message, level):
+        case let .extensionNotify(message, _):
             status = message
-            notifyFinished(title: level == "error" ? "pi: error" : "pi", body: message, isError: level != "info")
 
         case let .status(text):
             status = text
@@ -565,12 +565,6 @@ final class AppStore: ObservableObject {
         case .agentFinished:
             isStreaming = false
             streamingText = ""
-            if !NSApp.isActive {
-                let preview = messages.last(where: { $0.role == .assistant })?.text
-                    .replacingOccurrences(of: "\n", with: " ")
-                    .prefix(120) ?? ""
-                notifyFinished(title: "pi finished", body: String(preview), isError: false)
-            }
             Task {
                 await reloadMessages()
                 await refreshState()

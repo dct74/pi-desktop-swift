@@ -25,15 +25,8 @@ enum PiDeskMain {
         window.contentViewController = NSHostingController(rootView: content)
         window.makeKeyAndOrderFront(nil)
 
-        NotificationPresenter.shared.prepare()
         installMainMenu(store: store)
-        let delegate = AppDelegate(onReady: {
-            store.bootstrap()
-            // Diagnostic hook: `PIDESK_TEST_TOAST=1` shows a banner at launch.
-            if ProcessInfo.processInfo.environment["PIDESK_TEST_TOAST"] == "1" {
-                ToastPresenter.shared.show(title: "pi finished", body: "Click me to bring Pi Desk forward.", duration: 30)
-            }
-        })
+        let delegate = AppDelegate(onReady: { store.bootstrap() })
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
         app.run()
