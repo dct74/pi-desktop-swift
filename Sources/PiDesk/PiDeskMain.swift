@@ -19,23 +19,21 @@ enum PiDeskMain {
         )
         window.title = "Pi Desk"
         window.titlebarAppearsTransparent = true
-        // AppKit persists frame + position under this name, so resizing sticks.
+
+        // SwiftUI must not drive the window size: with a sizing option set, the
+        // hosting controller resizes the window to its ideal content size on
+        // every layout pass, which throws away the restored frame.
+        let hosting = NSHostingController(rootView: content)
+        hosting.sizingOptions = []
+        window.contentViewController = hosting
+
         window.setFrameAutosaveName("PiDeskMainWindow")
         if !window.setFrameUsingName("PiDeskMainWindow") {
+            window.setContentSize(NSSize(width: 1080, height: 720))
             window.center()
         }
-        // NSHostingController (not a raw NSHostingView) is what gives SwiftUI the
-        // responder chain and accessibility tree it expects inside a hand-built window.
-        window.contentViewController = NSHostingController(rootView: content)
         window.makeKeyAndOrderFront(nil)
 
-        // SwiftUI sizes the window to its content once the hosting controller is
-        // installed, so the saved frame has to be applied afterwards.
-        DispatchQueue.main.async {
-            window.setFrameUsingName("PiDeskMainWindow")
-        }
-
-        installMainMenu(store: store)
         let delegate = AppDelegate(onReady: { store.bootstrap() })
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
