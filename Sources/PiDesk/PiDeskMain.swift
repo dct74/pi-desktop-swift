@@ -34,6 +34,13 @@ enum PiDeskMain {
         }
         window.makeKeyAndOrderFront(nil)
 
+        // The window-frame rewrite dropped this call once: without a main menu
+        // macOS shows no menu bar at all (no Cmd-Q, no Settings, no Edit menu).
+        installMainMenu(store: store)
+        if (NSApp.mainMenu?.items.count ?? 0) < 3 {
+            NSLog("PiDesk: main menu was not installed — menu bar will be missing")
+        }
+
         let delegate = AppDelegate(onReady: { store.bootstrap() })
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
