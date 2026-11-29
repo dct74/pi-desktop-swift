@@ -25,6 +25,7 @@ enum PiDeskMain {
         window.contentViewController = NSHostingController(rootView: content)
         window.makeKeyAndOrderFront(nil)
 
+        NotificationPresenter.shared.prepare()
         installMainMenu(store: store)
         let delegate = AppDelegate(onReady: { store.bootstrap() })
         app.delegate = delegate

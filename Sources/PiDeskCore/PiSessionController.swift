@@ -4,6 +4,10 @@ public enum PiSessionEvent: Sendable {
     case agentStarted
     case queueUpdated(QueueSnapshot)
     case compacted(String)
+    case extensionDialog(ExtensionDialog)
+    case extensionNotify(message: String, level: String)
+    case extensionTitle(String)
+    case extensionEditorText(String)
     case textDelta(String)
     case thinkingDelta(String)
     case agentFinished
@@ -21,11 +25,19 @@ public final class PiSessionController {
     public var onEvent: ((PiSessionEvent) -> Void)?
 
     private var client: RpcClient?
+    private var prebuiltClient: RpcClient?
     private var streamingText = ""
 
     public init(binary: PiBinary, workingDirectory: URL = URL(fileURLWithPath: NSHomeDirectory())) {
         self.binary = binary
         self.workingDirectory = workingDirectory
+    }
+
+    /// Testing seam: drive the controller with any RPC client.
+    init(client: RpcClient) {
+        self.binary = PiBinary(url: client.executableURL, source: "test")
+        self.workingDirectory = client.workingDirectoryURL
+        self.prebuiltClient = client
     }
 
     public var isRunning: Bool { client?.isRunning ?? false }
@@ -37,7 +49,7 @@ public final class PiSessionController {
     public func start() throws {
         if let client, client.isRunning { return }
 
-        let client = RpcClient(executable: binary.url, workingDirectory: workingDirectory)
+        let client = prebuiltClient ?? RpcClient(executable: binary.url, workingDirectory: workingDirectory)
         client.onEvent = { [weak self] event in
             self?.handle(event)
         }
@@ -212,28 +224,46 @@ public final class PiSessionController {
         }
     }
 
-    /// Minimal integration for M1: acknowledge notifications and reject the rest
-    /// so extensions never hang waiting for a UI that does not exist yet.
+    /// Relays extension dialogs to the UI and answers the fire-and-forget
+    /// methods directly. Unknown methods are declined so an extension never
+    /// hangs waiting for a UI that does not exist.
     private func handleExtensionUI(_ event: JsonObject) {
-        guard let method = event["method"] as? String,
-              let requestId = event["id"] as? String
-        else { return }
-
-        switch method {
-        case "notify":
-            if let message = event["message"] as? String, !message.isEmpty {
-                emit(.status(message))
+        guard let parsed = ExtensionUIParser.parse(event) else { return }
+        switch parsed.outcome {
+        case let .dialog(dialog):
+            emit(.extensionDialog(dialog))
+        case let .notify(message, level):
+            if !message.isEmpty {
+                emit(.extensionNotify(message: message, level: level))
             }
-            respondExtensionUI(requestId: requestId, payload: ["success": true])
-        default:
+        case let .status(_, text):
+            if !text.isEmpty {
+                emit(.status(text))
+            }
+        case let .title(title):
+            emit(.extensionTitle(title))
+        case let .editorText(text):
+            emit(.extensionEditorText(text))
+        case let .unsupported(method):
             respondExtensionUI(
-                requestId: requestId,
-                payload: [
-                    "success": false,
-                    "error": "Unsupported extension UI capability: \(method)",
-                ]
+                requestId: parsed.id,
+                payload: ["success": false, "error": "Unsupported extension UI capability: \(method)"]
             )
         }
+    }
+
+    /// Answers a dialog request. `value` maps to select/input/editor, `confirmed`
+    /// to confirm; passing neither cancels the dialog.
+    public func respond(to dialogId: String, value: String? = nil, confirmed: Bool? = nil) {
+        var record: JsonObject = ["type": "extension_ui_response", "id": dialogId]
+        if let value {
+            record["value"] = value
+        } else if let confirmed {
+            record["confirmed"] = confirmed
+        } else {
+            record["cancelled"] = true
+        }
+        try? client?.send(record)
     }
 
     private func respondExtensionUI(requestId: String, payload: JsonObject) {

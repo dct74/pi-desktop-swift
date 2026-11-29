@@ -38,6 +38,7 @@ struct TerminalDock: View {
                         .font(.system(size: 9, weight: .semibold))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Close terminal")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

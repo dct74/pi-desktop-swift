@@ -69,6 +69,9 @@ public final class RpcClient {
         self.extraArguments = extraArguments
     }
 
+    public var executableURL: URL { executable }
+    public var workingDirectoryURL: URL { workingDirectory }
+
     public var isRunning: Bool {
         lock.lock()
         defer { lock.unlock() }

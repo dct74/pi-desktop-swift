@@ -81,11 +81,18 @@ final class AppStore: ObservableObject {
     @Published private(set) var updateInfo: PiUpdateInfo?
     @Published private(set) var checkingUpdates = false
     @Published var showSettings = false
+    @Published var windowTitle = "Pi Desk"
     @Published var showTerminal = false
     @Published var terminalCommand = ""
     @Published private(set) var terminalLines: [TerminalLine] = []
     @Published private(set) var terminalRunning = false
     @Published private(set) var piBinaryPath = ""
+
+    // M5: extension dialogs, notifications, file preview
+    @Published var extensionDialog: ExtensionDialog?
+    @Published var extensionDialogDraft = ""
+    @Published var previewFile: FilePreview?
+    @Published private(set) var statusEntries: [String: String] = [:]
     @Published var selectedSessionPath: URL?
     @Published var composerText = ""
 
@@ -207,6 +214,32 @@ final class AppStore: ObservableObject {
     func abort() {
         guard let controller else { return }
         Task { try? await controller.abort() }
+    }
+
+    // MARK: - M5 actions
+
+    func answerExtensionDialog(value: String?, confirmed: Bool?) {
+        guard let dialog = extensionDialog, let controller else { return }
+        controller.respond(to: dialog.id, value: value, confirmed: confirmed)
+        extensionDialog = nil
+        extensionDialogDraft = ""
+    }
+
+    func preview(_ path: String) {
+        let expanded = (path as NSString).expandingTildeInPath
+        previewFile = FilePreview.load(path: expanded)
+    }
+
+    /// Falls back to a dock bounce + sound when notifications are unavailable
+    /// (an unsigned build may not be allowed to post them).
+    func notifyFinished(title: String, body: String, isError: Bool) {
+        NotificationPresenter.shared.post(title: title, body: body, activateOnClick: true)
+        NSApp.requestUserAttention(isError ? .criticalRequest : .informationalRequest)
+    }
+
+    func statusLine() -> String {
+        let entries = statusEntries.values.filter { !$0.isEmpty }
+        return entries.isEmpty ? status : "\(status) · \(entries.joined(separator: " · "))"
     }
 
     // MARK: - M4 actions
@@ -504,9 +537,39 @@ final class AppStore: ObservableObject {
             status = summary
             Task { await reloadMessages() }
 
+        case let .extensionDialog(dialog):
+            extensionDialogDraft = ExtensionUIRequestDefaults.initialText(for: dialog)
+            extensionDialog = dialog
+            if let timeoutMs = dialog.timeoutMs, timeoutMs > 0 {
+                let id = dialog.id
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) { [weak self] in
+                    guard let self, self.extensionDialog?.id == id else { return }
+                    self.answerExtensionDialog(value: nil, confirmed: nil)
+                }
+            }
+
+        case let .extensionNotify(message, level):
+            status = message
+            notifyFinished(title: level == "error" ? "pi: error" : "pi", body: message, isError: level != "info")
+
+        case let .status(text):
+            status = text
+
+        case let .extensionTitle(title):
+            windowTitle = title.isEmpty ? "Pi Desk" : title
+
+        case let .extensionEditorText(text):
+            composerText = text
+
         case .agentFinished:
             isStreaming = false
             streamingText = ""
+            if !NSApp.isActive {
+                let preview = messages.last(where: { $0.role == .assistant })?.text
+                    .replacingOccurrences(of: "\n", with: " ")
+                    .prefix(120) ?? ""
+                notifyFinished(title: "pi finished", body: String(preview), isError: false)
+            }
             Task {
                 await reloadMessages()
                 await refreshState()

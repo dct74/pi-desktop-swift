@@ -148,6 +148,7 @@ struct WorkflowCard: View {
     let expandedCallIds: Set<String>
     let onToggle: () -> Void
     let onToggleCall: (String) -> Void
+    let onPreview: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -178,7 +179,8 @@ struct WorkflowCard: View {
                         ToolCallRow(
                             call: call,
                             isExpanded: expandedCallIds.contains(call.id),
-                            onToggle: { onToggleCall(call.id) }
+                            onToggle: { onToggleCall(call.id) },
+                            onPreview: onPreview
                         )
                         if call.id != workflow.calls.last?.id {
                             Divider().padding(.leading, 22)
@@ -206,6 +208,21 @@ struct ToolCallRow: View {
     let call: ToolCallEntry
     let isExpanded: Bool
     let onToggle: () -> Void
+    let onPreview: (String) -> Void
+
+    /// Tool arguments often carry a file path; offer a preview when they do.
+    private var previewPath: String? {
+        guard let data = call.arguments.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        for key in ["path", "file_path", "filePath", "cwd"] {
+            if let value = object[key] as? String, !value.isEmpty,
+               FileManager.default.fileExists(atPath: (value as NSString).expandingTildeInPath) {
+                return value
+            }
+        }
+        return nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -237,6 +254,16 @@ struct ToolCallRow: View {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 6) {
+                    if let path = previewPath {
+                        Button {
+                            onPreview(path)
+                        } label: {
+                            Label("Preview \((path as NSString).lastPathComponent)", systemImage: "doc.text.magnifyingglass")
+                                .font(.system(size: 10.5))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                    }
                     CodeBlockView(language: nil, code: call.arguments)
                     if let result = call.result, !result.isEmpty {
                         CodeBlockView(language: nil, code: result)

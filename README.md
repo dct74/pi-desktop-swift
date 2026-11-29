@@ -4,10 +4,11 @@ A native macOS front-end for the [Pi coding agent](https://github.com/earendil-w
 written in SwiftUI. It speaks the `pi --mode rpc` protocol directly — no Node, no WebView,
 no Tauri.
 
-> Status: **M4**. Session browser, transcript with markdown/code highlighting, folded tool
+> Status: **M5**. Session browser, transcript with markdown/code highlighting, folded tool
 > workflows, model + thinking pickers, queueing (steer/follow-up), compaction, fork/clone,
-> session tree, a docked command terminal, settings and update checks. Still missing:
-> file preview, notification click-through, pi theme packs, packages pane.
+> session tree, docked command terminal, settings, update checks, extension dialogs
+> (select/confirm/input/editor), file preview and finish notifications. Still missing:
+> packages pane and pi theme packs.
 
 ## Why
 
@@ -93,8 +94,8 @@ scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
 
 ## Roadmap
 
-- **M5** file preview, notification click-through, pi theme packs, packages pane,
-  full extension UI (select/confirm/input/editor/widgets), accessibility pass.
+- packages pane (list/install/remove pi packages from the app)
+- pi theme packs, `setWidget` rendering, accessibility polish
 
 ## License
 
