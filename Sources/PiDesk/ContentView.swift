@@ -17,6 +17,18 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 820, minHeight: 520)
+        .preferredColorScheme(colorScheme)
+        .sheet(isPresented: $store.showSettings) {
+            SettingsSheet(store: store, isPresented: $store.showSettings)
+        }
+    }
+
+    private var colorScheme: ColorScheme? {
+        switch store.preferences.appearance {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
     }
 }
 
@@ -63,9 +75,23 @@ private struct SessionSidebar: View {
             }
             ToolbarItem {
                 Button {
+                    store.showTerminal.toggle()
+                } label: {
+                    Label("Terminal", systemImage: "terminal")
+                }
+            }
+            ToolbarItem {
+                Button {
                     store.refreshSessions()
                 } label: {
                     Label("Reload sessions", systemImage: "arrow.clockwise")
+                }
+            }
+            ToolbarItem {
+                Button {
+                    store.showSettings = true
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
                 }
             }
         }
@@ -96,6 +122,11 @@ private struct ChatPane: View {
             MessageList(store: store)
             Divider()
             Composer(store: store)
+            if store.showTerminal {
+                Divider()
+                TerminalDock(store: store)
+                    .frame(height: store.preferences.terminalHeight)
+            }
         }
         .background(Color(nsColor: .textBackgroundColor))
     }

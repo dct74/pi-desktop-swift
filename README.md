@@ -4,9 +4,10 @@ A native macOS front-end for the [Pi coding agent](https://github.com/earendil-w
 written in SwiftUI. It speaks the `pi --mode rpc` protocol directly — no Node, no WebView,
 no Tauri.
 
-> Status: **M1 (skeleton)**. You can browse your existing sessions, open one, read the
-> transcript and send prompts with streaming replies. Tool-card polish, paging, model
-> pickers, the docked terminal and the desktop integrations come in later milestones.
+> Status: **M4**. Session browser, transcript with markdown/code highlighting, folded tool
+> workflows, model + thinking pickers, queueing (steer/follow-up), compaction, fork/clone,
+> session tree, a docked command terminal, settings and update checks. Still missing:
+> file preview, notification click-through, pi theme packs, packages pane.
 
 ## Why
 
@@ -35,10 +36,20 @@ npm install -g @earendil-works/pi-coding-agent
 
 ```bash
 swift build -c release      # or: swift build
-swift test                  # 11 tests: discovery, session scan, message parsing
+swift test                  # 44 tests
 ./scripts/build-app.sh      # wraps the binary into build/Pi Desk.app
 open "build/Pi Desk.app"
 ```
+
+Homebrew (macOS, Apple Silicon):
+
+```bash
+brew tap dct74/pi-desktop
+brew trust dct74/pi-desktop
+brew install --cask pi-desk
+```
+
+or `./scripts/build-dmg.sh` to produce the release dmg yourself.
 
 ### Headless self test
 
@@ -71,13 +82,19 @@ scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
   shown as status, everything else is declined so extensions never hang).
 - `get_messages` returns the whole transcript; Pi Desk renders the last 200 rows for now.
 
+## Shortcuts
+
+| | |
+|---|---|
+| ⌘, | Settings |
+| ⌘J | Toggle the command terminal |
+| ⌘N | New session |
+| ⌘R | Reload the session list |
+
 ## Roadmap
 
-- **M2** tool workflow cards, thinking blocks, Markdown/code highlighting, paged history.
-- **M3** model + thinking pickers, queueing, compaction, fork/clone, session tree.
-- **M4** docked terminal (SwiftTerm), file preview, notification click-through, themes,
-  settings, update checks, Homebrew cask.
-- **M5** full extension UI (select/confirm/input/editor/widgets), packages pane, accessibility.
+- **M5** file preview, notification click-through, pi theme packs, packages pane,
+  full extension UI (select/confirm/input/editor/widgets), accessibility pass.
 
 ## License
 

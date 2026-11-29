@@ -25,11 +25,64 @@ enum PiDeskMain {
         window.contentViewController = NSHostingController(rootView: content)
         window.makeKeyAndOrderFront(nil)
 
+        installMainMenu(store: store)
         let delegate = AppDelegate(onReady: { store.bootstrap() })
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
         app.run()
     }
+}
+
+/// A hand-built app has no nib, so the menu bar (and its shortcuts) is created
+/// here. Without it Cmd-Q / Cmd-, / Cmd-J do nothing.
+@MainActor
+func installMainMenu(store: AppStore) {
+    let mainMenu = NSMenu()
+
+    let appMenuItem = NSMenuItem()
+    let appMenu = NSMenu()
+    appMenu.addItem(withTitle: "About Pi Desk", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    appMenu.addItem(.separator())
+    let settingsItem = NSMenuItem(title: "Settings…", action: nil, keyEquivalent: ",")
+    settingsItem.target = MenuActions.shared
+    settingsItem.action = #selector(MenuActions.openSettings)
+    appMenu.addItem(settingsItem)
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: "Hide Pi Desk", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    appMenu.addItem(withTitle: "Quit Pi Desk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appMenuItem.submenu = appMenu
+    mainMenu.addItem(appMenuItem)
+
+    let viewMenuItem = NSMenuItem()
+    let viewMenu = NSMenu(title: "View")
+    let terminalItem = NSMenuItem(title: "Toggle Terminal", action: nil, keyEquivalent: "j")
+    terminalItem.target = MenuActions.shared
+    terminalItem.action = #selector(MenuActions.toggleTerminal)
+    viewMenu.addItem(terminalItem)
+    let reloadItem = NSMenuItem(title: "Reload Sessions", action: nil, keyEquivalent: "r")
+    reloadItem.target = MenuActions.shared
+    reloadItem.action = #selector(MenuActions.reloadSessions)
+    viewMenu.addItem(reloadItem)
+    let newSessionItem = NSMenuItem(title: "New Session", action: nil, keyEquivalent: "n")
+    newSessionItem.target = MenuActions.shared
+    newSessionItem.action = #selector(MenuActions.newSession)
+    viewMenu.addItem(newSessionItem)
+    viewMenuItem.submenu = viewMenu
+    mainMenu.addItem(viewMenuItem)
+
+    NSApplication.shared.mainMenu = mainMenu
+    MenuActions.shared.store = store
+}
+
+@MainActor
+final class MenuActions: NSObject {
+    static let shared = MenuActions()
+    weak var store: AppStore?
+
+    @objc func openSettings() { store?.showSettings = true }
+    @objc func toggleTerminal() { store?.showTerminal.toggle() }
+    @objc func reloadSessions() { store?.refreshSessions() }
+    @objc func newSession() { store?.startNewSession() }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

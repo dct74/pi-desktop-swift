@@ -76,11 +76,23 @@ final class AppStore: ObservableObject {
     @Published private(set) var forkOptions: [ForkOption] = []
     @Published private(set) var autoCompaction = true
     @Published var sendAsSteer = false
+
+    // M4: settings, updates, terminal
+    @Published private(set) var updateInfo: PiUpdateInfo?
+    @Published private(set) var checkingUpdates = false
+    @Published var showSettings = false
+    @Published var showTerminal = false
+    @Published var terminalCommand = ""
+    @Published private(set) var terminalLines: [TerminalLine] = []
+    @Published private(set) var terminalRunning = false
+    @Published private(set) var piBinaryPath = ""
     @Published var selectedSessionPath: URL?
     @Published var composerText = ""
 
     private var controller: PiSessionController?
     private let sessionStore = SessionStore()
+    let settingsStore = SettingsStore()
+    @Published private(set) var preferences = AppPreferences.default
     private var currentSessionPath: URL?
 
     var piBinary: PiBinary? { controller?.binary }
@@ -88,8 +100,9 @@ final class AppStore: ObservableObject {
     func bootstrap() {
         guard controller == nil else { return }
         phase = .starting
+        preferences = settingsStore.load()
 
-        guard let binary = PiDiscovery.locate() else {
+        guard let binary = locatePi() else {
             phase = .failed("Could not find the `pi` CLI. Install it with:\n  npm install -g @earendil-works/pi-coding-agent")
             return
         }
@@ -109,7 +122,9 @@ final class AppStore: ObservableObject {
         }
 
         phase = .ready
+        piBinaryPath = binary.url.path
         status = "pi \(binary.url.lastPathComponent) · \(binary.source)"
+        appendTerminal("Pi Desk terminal — commands run in the session working directory.", isError: false)
         refreshSessions()
         Task {
             await refreshState()
@@ -192,6 +207,94 @@ final class AppStore: ObservableObject {
     func abort() {
         guard let controller else { return }
         Task { try? await controller.abort() }
+    }
+
+    // MARK: - M4 actions
+
+    func locatePi() -> PiBinary? {
+        var env = ProcessInfo.processInfo.environment
+        if let override = preferences.piPathOverride, !override.isEmpty {
+            env["PI_DESKTOP_PI_PATH"] = override
+        }
+        return PiDiscovery.locate(env: env)
+    }
+
+    func savePreferences(_ next: AppPreferences) {
+        preferences = next
+        settingsStore.save(next)
+        if let binary = locatePi() {
+            piBinaryPath = binary.url.path
+        } else if next.piPathOverride != nil {
+            status = "That path is not an executable pi binary"
+        }
+    }
+
+    func checkPiUpdates() {
+        guard !checkingUpdates else { return }
+        checkingUpdates = true
+        status = "Checking for pi updates…"
+        Task {
+            let info: PiUpdateInfo
+            if let binary = locatePi() {
+                info = await UpdateChecker.check(executable: binary.url)
+            } else {
+                info = PiUpdateInfo(currentVersion: nil, latestVersion: await UpdateChecker.latestPiVersion())
+            }
+            updateInfo = info
+            checkingUpdates = false
+            switch (info.currentVersion, info.latestVersion) {
+            case let (current?, latest?):
+                status = info.updateAvailable ? "pi \(latest) available (installed \(current))" : "pi \(current) is up to date"
+            case (nil, let latest?):
+                status = "pi binary not found · latest release \(latest)"
+            default:
+                status = "Could not reach pi.dev"
+            }
+        }
+    }
+
+    var terminalDirectory: URL {
+        if let path = currentSessionPath?.deletingLastPathComponent() {
+            _ = path
+        }
+        if let session = sessions.first(where: { $0.path == currentSessionPath }), !session.cwd.isEmpty {
+            return URL(fileURLWithPath: session.cwd)
+        }
+        return URL(fileURLWithPath: NSHomeDirectory())
+    }
+
+    func runTerminalCommand() {
+        let command = terminalCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !command.isEmpty, !terminalRunning else { return }
+        terminalCommand = ""
+        appendTerminal("$ \(command)", isError: false)
+        terminalRunning = true
+        let directory = terminalDirectory
+
+        Task {
+            let result = await ShellRunner.runShellCommand(command, currentDirectory: directory)
+            let output = result.stdout.trimmingCharacters(in: .newlines)
+            let error = result.stderr.trimmingCharacters(in: .newlines)
+            if !output.isEmpty { appendTerminal(output, isError: false) }
+            if !error.isEmpty { appendTerminal(error, isError: true) }
+            if result.timedOut {
+                appendTerminal("[timed out]", isError: true)
+            } else if result.status != 0 {
+                appendTerminal("[exit \(result.status)]", isError: true)
+            }
+            terminalRunning = false
+        }
+    }
+
+    func clearTerminal() {
+        terminalLines.removeAll()
+    }
+
+    private func appendTerminal(_ text: String, isError: Bool) {
+        terminalLines.append(TerminalLine(text: text, isError: isError))
+        if terminalLines.count > 500 {
+            terminalLines.removeFirst(terminalLines.count - 500)
+        }
     }
 
     // MARK: - M3 actions
