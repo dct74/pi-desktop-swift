@@ -1,0 +1,202 @@
+import Foundation
+import SwiftUI
+import PiDeskCore
+
+@MainActor
+final class AppStore: ObservableObject {
+    enum Phase {
+        case idle
+        case starting
+        case ready
+        case failed(String)
+    }
+
+    @Published private(set) var sessions: [SessionSummary] = []
+    @Published private(set) var messages: [ChatMessage] = []
+    /// Rows handed to the list; long sessions render their tail first (M2 adds paging).
+    static let visibleMessageLimit = 200
+
+    var visibleMessages: [ChatMessage] {
+        messages.count <= Self.visibleMessageLimit ? messages : Array(messages.suffix(Self.visibleMessageLimit))
+    }
+
+    var hiddenMessageCount: Int {
+        max(0, messages.count - Self.visibleMessageLimit)
+    }
+    @Published private(set) var streamingText = ""
+    @Published private(set) var isStreaming = false
+    @Published private(set) var status = ""
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var modelLabel = ""
+    @Published var selectedSessionPath: URL?
+    @Published var composerText = ""
+
+    private var controller: PiSessionController?
+    private let sessionStore = SessionStore()
+    private var currentSessionPath: URL?
+
+    var piBinary: PiBinary? { controller?.binary }
+
+    func bootstrap() {
+        guard controller == nil else { return }
+        phase = .starting
+
+        guard let binary = PiDiscovery.locate() else {
+            phase = .failed("Could not find the `pi` CLI. Install it with:\n  npm install -g @earendil-works/pi-coding-agent")
+            return
+        }
+
+        let controller = PiSessionController(binary: binary)
+        controller.onEvent = { [weak self] event in
+            // RpcClient delivers events on its own queue; hop to the main actor.
+            Task { @MainActor in self?.handle(event) }
+        }
+        self.controller = controller
+
+        do {
+            try controller.start()
+        } catch {
+            phase = .failed(error.localizedDescription)
+            return
+        }
+
+        phase = .ready
+        status = "pi \(binary.url.lastPathComponent) · \(binary.source)"
+        refreshSessions()
+        Task { await refreshState() }
+    }
+
+    func refreshSessions() {
+        let loaded = sessionStore.listSessions()
+        sessions = loaded
+        if currentSessionPath == nil, let first = loaded.first {
+            selectedSessionPath = first.path
+            Task { await open(session: first) }
+        }
+    }
+
+    func open(session: SessionSummary) async {
+        guard let controller else { return }
+        guard currentSessionPath != session.path else { return }
+        currentSessionPath = session.path
+        selectedSessionPath = session.path
+        messages = []
+        streamingText = ""
+        isStreaming = false
+        status = "Opening \(session.title)…"
+        do {
+            try await controller.switchSession(path: session.path)
+            messages = try await controller.messages()
+            await refreshState()
+            status = session.cwd
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
+    func startNewSession() {
+        guard let controller else { return }
+        Task {
+            do {
+                try await controller.newSession()
+                currentSessionPath = nil
+                selectedSessionPath = nil
+                messages = []
+                streamingText = ""
+                await refreshState()
+                status = "New session"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func send() {
+        let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let controller, !isStreaming else { return }
+        composerText = ""
+        isStreaming = true
+        streamingText = ""
+        messages.append(ChatMessage(id: "local-\(UUID().uuidString)", role: .user, text: text))
+
+        Task {
+            do {
+                try await controller.sendPrompt(text)
+            } catch {
+                isStreaming = false
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func abort() {
+        guard let controller else { return }
+        Task { try? await controller.abort() }
+    }
+
+    // MARK: - Commands
+
+    private func refreshState() async {
+        guard let controller else { return }
+        do {
+            let state = try await controller.state()
+            if let model = state["model"] as? JsonObject {
+                let id = (model["id"] as? String) ?? ""
+                let provider = (model["provider"] as? String) ?? ""
+                modelLabel = provider.isEmpty ? id : "\(id) · \(provider)"
+            }
+            isStreaming = (state["isStreaming"] as? Bool) ?? false
+            if let sessionFile = state["sessionFile"] as? String, !sessionFile.isEmpty {
+                currentSessionPath = URL(fileURLWithPath: sessionFile)
+            }
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
+    private func reloadMessages() async {
+        guard let controller else { return }
+        do {
+            messages = try await controller.messages()
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
+    private func handle(_ event: PiSessionEvent) {
+        switch event {
+        case .agentStarted:
+            isStreaming = true
+            streamingText = ""
+
+        case let .textDelta(delta):
+            streamingText += delta
+
+        case .thinkingDelta:
+            break
+
+        case .agentFinished:
+            isStreaming = false
+            streamingText = ""
+            Task {
+                await reloadMessages()
+                await refreshState()
+                refreshSessions()
+            }
+
+        case .sessionChanged:
+            Task { await refreshState() }
+
+        case let .status(message):
+            status = message
+
+        case let .closed(reason):
+            isStreaming = false
+            phase = .failed(reason)
+
+        case let .failure(message):
+            isStreaming = false
+            status = message
+        }
+    }
+}

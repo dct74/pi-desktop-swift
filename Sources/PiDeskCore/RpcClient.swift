@@ -1,0 +1,273 @@
+import Foundation
+
+public typealias JsonObject = [String: Any]
+
+public enum RpcError: LocalizedError {
+    case notRunning
+    case spawnFailed(String)
+    case timedOut(command: String, seconds: Double)
+    case failed(command: String, message: String)
+    case invalidResponse(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notRunning:
+            return "pi is not running"
+        case let .spawnFailed(message):
+            return "Failed to start pi: \(message)"
+        case let .timedOut(command, seconds):
+            return "\(command) timed out after \(Int(seconds))s"
+        case let .failed(command, message):
+            return "\(command) failed: \(message)"
+        case let .invalidResponse(message):
+            return "Invalid response: \(message)"
+        }
+    }
+}
+
+/// Speaks `pi --mode rpc`: newline-delimited JSON on stdin/stdout.
+///
+/// Commands go out with a client-side `id`; responses come back with the same
+/// id. Everything else on stdout is a session event and is handed to `onEvent`
+/// on a background queue.
+public final class RpcClient {
+    public var onEvent: ((JsonObject) -> Void)?
+    public var onClose: ((String) -> Void)?
+    public var onStderr: ((String) -> Void)?
+
+    private let executable: URL
+    private let workingDirectory: URL
+    private let extraArguments: [String]
+
+    private let lock = NSLock()
+    private var process: Process?
+    private var stdinHandle: FileHandle?
+    private var buffer = Data()
+    private var pending: [String: (Result<JsonObject, Error>) -> Void] = [:]
+    private var requestCounter = 0
+    private var closed = false
+
+    private static let lineSeparator = UInt8(ascii: "\n")
+
+    public init(executable: URL, workingDirectory: URL, extraArguments: [String] = []) {
+        self.executable = executable
+        self.workingDirectory = workingDirectory
+        self.extraArguments = extraArguments
+    }
+
+    public var isRunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return process?.isRunning == true && !closed
+    }
+
+    public func start() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard process == nil else { return }
+
+        let process = Process()
+        process.executableURL = executable
+        process.currentDirectoryURL = workingDirectory
+        process.arguments = ["--mode", "rpc"] + extraArguments
+
+        var environment = ProcessInfo.processInfo.environment
+        let binaryDirectory = executable.deletingLastPathComponent().path
+        let existingPath = environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        environment["PATH"] = "\(binaryDirectory):\(existingPath)"
+        process.environment = environment
+
+        let stdinPipe = Pipe()
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardInput = stdinPipe
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty else { return }
+            self?.ingest(data)
+        }
+
+        stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
+            self?.onStderr?(text)
+        }
+
+        process.terminationHandler = { [weak self] finished in
+            self?.handleTermination(status: finished.terminationStatus)
+        }
+
+        do {
+            try process.run()
+        } catch {
+            throw RpcError.spawnFailed(error.localizedDescription)
+        }
+
+        self.process = process
+        self.stdinHandle = stdinPipe.fileHandleForWriting
+        self.closed = false
+    }
+
+    public func stop() {
+        lock.lock()
+        let running = process
+        process = nil
+        stdinHandle = nil
+        closed = true
+        let waiting = pending
+        pending.removeAll()
+        lock.unlock()
+
+        for (_, completion) in waiting {
+            completion(.failure(RpcError.notRunning))
+        }
+        if let running, running.isRunning {
+            running.terminate()
+        }
+    }
+
+    /// Sends a command and waits for its response, returning the `data` object.
+    @discardableResult
+    public func request(
+        _ type: String,
+        _ payload: JsonObject = [:],
+        timeout: TimeInterval = 30
+    ) async throws -> JsonObject {
+        let id = nextRequestId()
+        var command = payload
+        command["type"] = type
+        command["id"] = id
+
+        let line = try encodeLine(command)
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            lock.lock()
+            guard let stdinHandle, !closed else {
+                lock.unlock()
+                continuation.resume(throwing: RpcError.notRunning)
+                return
+            }
+            stdinHandle.writeabilityHandler = nil
+            lock.unlock()
+
+            do {
+                try stdinHandle.write(contentsOf: line)
+                continuation.resume()
+            } catch {
+                continuation.resume(throwing: RpcError.spawnFailed(error.localizedDescription))
+            }
+        }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            var resumed = false
+            let finish: (Result<JsonObject, Error>) -> Void = { result in
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(with: result)
+            }
+
+            lock.lock()
+            guard !closed else {
+                lock.unlock()
+                finish(.failure(RpcError.notRunning))
+                return
+            }
+            pending[id] = finish
+            lock.unlock()
+
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                let completion = self.pending.removeValue(forKey: id)
+                self.lock.unlock()
+                completion?(.failure(RpcError.timedOut(command: type, seconds: timeout)))
+            }
+        }
+    }
+
+    /// Writes a record without waiting for a response (protocol records such as
+    /// `extension_ui_response` are not commands).
+    public func send(_ record: JsonObject) throws {
+        let line = try encodeLine(record)
+        lock.lock()
+        defer { lock.unlock() }
+        guard let stdinHandle, !closed else { throw RpcError.notRunning }
+        try stdinHandle.write(contentsOf: line)
+    }
+
+    // MARK: - Internals
+
+    private func nextRequestId() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        requestCounter += 1
+        return "req_\(requestCounter)"
+    }
+
+    private func encodeLine(_ object: JsonObject) throws -> Data {
+        var data = try JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])
+        data.append(RpcClient.lineSeparator)
+        return data
+    }
+
+    private func ingest(_ data: Data) {
+        var lines: [String] = []
+        lock.lock()
+        buffer.append(data)
+        while let separatorIndex = buffer.firstIndex(of: RpcClient.lineSeparator) {
+            let lineData = buffer[buffer.startIndex..<separatorIndex]
+            buffer.removeSubrange(buffer.startIndex...separatorIndex)
+            if let line = String(data: lineData, encoding: .utf8), !line.isEmpty {
+                lines.append(line)
+            }
+        }
+        lock.unlock()
+
+        for line in lines {
+            handleLine(line)
+        }
+    }
+
+    private func handleLine(_ line: String) {
+        guard let data = line.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? JsonObject
+        else {
+            return
+        }
+
+        if object["type"] as? String == "response", let id = object["id"] as? String {
+            lock.lock()
+            let completion = pending.removeValue(forKey: id)
+            lock.unlock()
+            guard let completion else { return }
+
+            if object["success"] as? Bool == false {
+                let message = object["error"] as? String ?? "unknown error"
+                let command = object["command"] as? String ?? "command"
+                completion(.failure(RpcError.failed(command: command, message: message)))
+                return
+            }
+            let payload = object["data"] as? JsonObject ?? [:]
+            completion(.success(payload))
+            return
+        }
+
+        onEvent?(object)
+    }
+
+    private func handleTermination(status: Int32) {
+        lock.lock()
+        closed = true
+        let waiting = pending
+        pending.removeAll()
+        lock.unlock()
+
+        for (_, completion) in waiting {
+            completion(.failure(RpcError.notRunning))
+        }
+        onClose?("pi exited with status \(status)")
+    }
+}

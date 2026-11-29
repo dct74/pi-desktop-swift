@@ -1,0 +1,84 @@
+# Pi Desk
+
+A native macOS front-end for the [Pi coding agent](https://github.com/earendil-works/pi) CLI,
+written in SwiftUI. It speaks the `pi --mode rpc` protocol directly — no Node, no WebView,
+no Tauri.
+
+> Status: **M1 (skeleton)**. You can browse your existing sessions, open one, read the
+> transcript and send prompts with streaming replies. Tool-card polish, paging, model
+> pickers, the docked terminal and the desktop integrations come in later milestones.
+
+## Why
+
+The Tauri shell ([dct74/pi-desktop](https://github.com/dct74/pi-desktop)) works, but every
+session open pays for a WebView: ~170 MB resident, 16.6 MB bundle, 200–300 ms first paint.
+This project keeps the same runtime model (the real `pi` CLI does all the agent work) and
+drops the web layer:
+
+| | Tauri shell | Pi Desk |
+|---|---|---|
+| Bundle | 16.6 MB | ~0.7 MB binary |
+| Resident | ~170 MB | SwiftUI + AppKit, no WebKit |
+| Session open | ~0.45 s | dominated by `pi` startup (~0.4 s) |
+
+Sessions, extensions, skills, credentials and settings stay in `~/.pi/agent`, shared with
+the terminal CLI — the app never owns that state.
+
+## Build
+
+Requires the Swift toolchain (Command Line Tools are enough, full Xcode is not) and `pi` on
+`PATH`:
+
+```bash
+npm install -g @earendil-works/pi-coding-agent
+```
+
+```bash
+swift build -c release      # or: swift build
+swift test                  # 11 tests: discovery, session scan, message parsing
+./scripts/build-app.sh      # wraps the binary into build/Pi Desk.app
+open "build/Pi Desk.app"
+```
+
+### Headless self test
+
+The whole pipeline can run without a UI — useful in CI or after a pi upgrade:
+
+```bash
+.build/debug/PiDesk --selftest          # discovery → spawn → state → scan → open → messages
+.build/debug/PiDesk --selftest --selftest-send   # …and send a prompt
+```
+
+## Layout
+
+```
+Sources/PiDeskCore            # no UI imports, unit tested
+  PiDiscovery.swift           # env overrides → PATH → Homebrew/npm prefixes
+  RpcClient.swift             # `pi --mode rpc` process, JSONL framing, request/response
+  PiSessionController.swift   # command wrappers + event stream → PiSessionEvent
+  SessionStore.swift          # ~/.pi/agent/sessions scan, header parse, (path,size,mtime) cache
+  Models.swift                # message parsing into rows
+Sources/PiDesk                # SwiftUI app + headless self test
+Tests/PiDeskTests             # swift-testing suites
+scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
+```
+
+## Protocol notes
+
+- stdin/stdout are newline-delimited JSON; commands carry an `id` that the response repeats.
+- 33 RPC commands exist in pi 1.7. M1 uses `get_state`, `get_messages`, `switch_session`,
+  `new_session`, `prompt`, `abort` and answers `extension_ui_request` records (notify is
+  shown as status, everything else is declined so extensions never hang).
+- `get_messages` returns the whole transcript; Pi Desk renders the last 200 rows for now.
+
+## Roadmap
+
+- **M2** tool workflow cards, thinking blocks, Markdown/code highlighting, paged history.
+- **M3** model + thinking pickers, queueing, compaction, fork/clone, session tree.
+- **M4** docked terminal (SwiftTerm), file preview, notification click-through, themes,
+  settings, update checks, Homebrew cask.
+- **M5** full extension UI (select/confirm/input/editor/widgets), packages pane, accessibility.
+
+## License
+
+MIT.
