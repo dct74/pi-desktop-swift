@@ -1,0 +1,273 @@
+import AppKit
+import SwiftUI
+import PiDeskCore
+
+// The Command Line Tools toolchain ships no SwiftUIMacros plugin, so `@State` is
+// unavailable; transient UI state (copied flag, expansion) lives in AppStore.
+
+// MARK: - Markdown
+
+struct MarkdownText: View {
+    let text: String
+    let store: AppStore
+    /// Identify this block so "Copied" feedback only shows on the block clicked.
+    let ownerId: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(MarkdownSplitter.split(text).enumerated()), id: \.offset) { index, block in
+                blockView(block, index: index)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: MarkdownBlock, index: Int) -> some View {
+        switch block {
+        case let .prose(content):
+            InlineMarkdownText(markdown: content)
+
+        case let .heading(level, content):
+            InlineMarkdownText(markdown: content, weight: .semibold, size: Self.headingSize(level))
+                .padding(.top, level <= 2 ? 4 : 2)
+
+        case let .bullet(content):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("•").foregroundStyle(.secondary)
+                InlineMarkdownText(markdown: content)
+            }
+            .padding(.leading, 4)
+
+        case let .numbered(marker, content):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(marker).").foregroundStyle(.secondary).monospacedDigit()
+                InlineMarkdownText(markdown: content)
+            }
+            .padding(.leading, 4)
+
+        case let .quote(content):
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.secondary.opacity(0.35))
+                    .frame(width: 2)
+                InlineMarkdownText(markdown: content, color: .secondary)
+            }
+            .padding(.vertical, 1)
+
+        case let .code(language, code):
+            CodeBlockView(
+                language: language,
+                code: code,
+                identifier: "\(ownerId)-\(index)",
+                store: store
+            )
+        }
+    }
+
+    static func attributed(_ markdown: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace,
+            failurePolicy: .returnPartiallyParsedIfPossible
+        )
+        return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+    }
+
+    private static func headingSize(_ level: Int) -> CGFloat {
+        switch level {
+        case 1: return 16
+        case 2: return 14.5
+        case 3: return 13.5
+        default: return 12.5
+        }
+    }
+}
+
+/// Renders inline markdown (bold, italic, code, links). Paragraphs that contain
+/// links go through AppKit so the pointer turns into a pointing hand over the
+/// link and clicking opens it; plain paragraphs stay in SwiftUI for speed.
+struct InlineMarkdownText: View {
+    let markdown: String
+    var weight: Font.Weight = .regular
+    var size: CGFloat = 12.5
+    var color: Color = .primary
+
+    var body: some View {
+        if containsLink {
+            LinkTextView(markdown: markdown, size: size, weight: weight, color: color)
+        } else {
+            Text(MarkdownText.attributed(markdown))
+                .textSelection(.enabled)
+                .font(.system(size: size, weight: weight))
+                .foregroundStyle(color)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var containsLink: Bool {
+        MarkdownText.attributed(markdown).runs.contains { $0.link != nil }
+    }
+}
+
+/// NSTextView-backed text: AppKit gives link clicks and the pointing-hand cursor
+/// for free, which SwiftUI `Text` does not.
+struct LinkTextView: NSViewRepresentable {
+    let markdown: String
+    let size: CGFloat
+    let weight: Font.Weight
+    let color: Color
+
+    func makeNSView(context: Context) -> NSTextView {
+        let textView = LinkTextViewClass()
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = true
+        textView.isVerticallyResizable = false
+        textView.isHorizontallyResizable = false
+        return textView
+    }
+
+    func updateNSView(_ textView: NSTextView, context: Context) {
+        textView.textStorage?.setAttributedString(attributed())
+        textView.invalidateIntrinsicContentSize()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0 else { return nil }
+        nsView.textContainer?.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        nsView.layoutManager?.ensureLayout(for: nsView.textContainer!)
+        let used = nsView.layoutManager?.usedRect(for: nsView.textContainer!).size ?? .zero
+        return CGSize(width: width, height: ceil(used.height) + 1)
+    }
+
+    private func attributed() -> NSAttributedString {
+        let mutable = NSMutableAttributedString(attributedString: NSAttributedString(MarkdownText.attributed(markdown)))
+        let font = NSFont.systemFont(ofSize: size, weight: weight.nsWeight)
+        let full = NSRange(location: 0, length: mutable.length)
+        mutable.addAttributes([
+            .font: font,
+            .foregroundColor: NSColor(color),
+        ], range: full)
+
+        mutable.enumerateAttribute(.link, in: full, options: []) { value, range, _ in
+            guard value != nil else { return }
+            mutable.addAttributes([
+                .foregroundColor: NSColor.linkColor,
+                .underlineStyle: 0,
+            ], range: range)
+        }
+        return mutable
+    }
+}
+
+private final class LinkTextViewClass: NSTextView {
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        textStorage?.enumerateAttribute(.link, in: NSRange(location: 0, length: textStorage?.length ?? 0)) { value, range, _ in
+            guard value != nil else { return }
+            layoutManager?.enumerateEnclosingRects(
+                forGlyphRange: range,
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                in: textContainer!
+            ) { rect, _ in
+                self.addCursorRect(rect, cursor: .pointingHand)
+            }
+        }
+    }
+}
+
+private extension Font.Weight {
+    var nsWeight: NSFont.Weight {
+        switch self {
+        case .semibold: return .semibold
+        case .bold: return .bold
+        case .medium: return .medium
+        case .light: return .light
+        default: return .regular
+        }
+    }
+}
+
+// MARK: - Code block
+
+struct CodeBlockView: View {
+    let language: String?
+    let code: String
+    let identifier: String
+    let store: AppStore
+
+    private var justCopied: Bool { store.copiedBlockId == identifier }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(language?.uppercased() ?? "CODE")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(code, forType: .string)
+                    store.markCopied(identifier)
+                } label: {
+                    Text(justCopied ? "Copied" : "Copy")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(justCopied ? Color.green : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(justCopied ? "Copied" : "Copy code")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+
+            Divider()
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(Self.highlighted(code, language: language))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(8)
+            }
+        }
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    static func highlighted(_ code: String, language: String?) -> AttributedString {
+        let text = code as NSString
+        var result = AttributedString()
+        var cursor = 0
+
+        for span in CodeHighlighter.spans(in: code, language: language).sorted(by: { $0.range.location < $1.range.location }) {
+            let start = max(cursor, min(span.range.location, text.length))
+            let end = min(start + span.range.length, text.length)
+            guard end >= start else { continue }
+            if start > cursor {
+                result += AttributedString(text.substring(with: NSRange(location: cursor, length: start - cursor)))
+            }
+            var piece = AttributedString(text.substring(with: NSRange(location: start, length: end - start)))
+            piece.foregroundColor = color(for: span.kind)
+            result += piece
+            cursor = end
+        }
+
+        if cursor < text.length {
+            result += AttributedString(text.substring(from: cursor))
+        }
+        return result
+    }
+
+    static func color(for kind: HighlightKind) -> Color {
+        switch kind {
+        case .keyword: return Color(red: 0.79, green: 0.42, blue: 0.83)
+        case .string: return Color(red: 0.34, green: 0.65, blue: 0.38)
+        case .comment: return Color(nsColor: .tertiaryLabelColor)
+        case .number: return Color(red: 0.85, green: 0.55, blue: 0.25)
+        }
+    }
+}

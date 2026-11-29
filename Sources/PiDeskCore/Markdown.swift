@@ -3,12 +3,18 @@ import Foundation
 public enum MarkdownBlock: Equatable, Sendable {
     case prose(String)
     case code(language: String?, text: String)
+    case heading(level: Int, text: String)
+    case bullet(String)
+    case numbered(marker: String, text: String)
+    case quote(String)
 }
 
 /// Splits assistant output into prose and fenced code blocks. Deliberately small:
 /// the UI renders prose with `AttributedString(markdown:)` and code with its own
 /// highlighted view, so all this needs to do is find the fences.
 public enum MarkdownSplitter {
+    /// Splits assistant output into blocks the UI can style: fenced code,
+    /// ATX headings, bullet/numbered lists, quotes and plain prose.
     public static func split(_ text: String) -> [MarkdownBlock] {
         guard !text.isEmpty else { return [] }
 
@@ -27,8 +33,7 @@ public enum MarkdownSplitter {
         }
 
         func flushCode() {
-            let joined = code.joined(separator: "\n")
-            blocks.append(.code(language: language, text: joined))
+            blocks.append(.code(language: language, text: code.joined(separator: "\n")))
             code.removeAll()
             language = nil
             inCode = false
@@ -36,6 +41,7 @@ public enum MarkdownSplitter {
 
         for line in text.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+
             if trimmed.hasPrefix("```") {
                 if inCode {
                     flushCode()
@@ -47,11 +53,42 @@ public enum MarkdownSplitter {
                 }
                 continue
             }
+
             if inCode {
                 code.append(line)
-            } else {
-                prose.append(line)
+                continue
             }
+
+            if trimmed.isEmpty {
+                flushProse()
+                continue
+            }
+
+            if let heading = parseHeading(trimmed) {
+                flushProse()
+                blocks.append(heading)
+                continue
+            }
+
+            if let bullet = parseBullet(trimmed) {
+                flushProse()
+                blocks.append(bullet)
+                continue
+            }
+
+            if let numbered = parseNumbered(trimmed) {
+                flushProse()
+                blocks.append(numbered)
+                continue
+            }
+
+            if let quote = parseQuote(trimmed) {
+                flushProse()
+                blocks.append(quote)
+                continue
+            }
+
+            prose.append(line)
         }
 
         if inCode {
@@ -60,6 +97,51 @@ public enum MarkdownSplitter {
             flushProse()
         }
         return blocks
+    }
+
+    static func parseHeading(_ line: String) -> MarkdownBlock? {
+        guard line.hasPrefix("#") else { return nil }
+        let hashes = line.prefix(while: { $0 == "#" })
+        guard hashes.count <= 6 else { return nil }
+        let rest = line.dropFirst(hashes.count)
+        guard rest.isEmpty || rest.hasPrefix(" ") else { return nil }
+        let text = rest.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return nil }
+        return .heading(level: hashes.count, text: text)
+    }
+
+    /// Helper for tests and callers that only care about list items.
+    public static func bulletLines(_ text: String) -> [MarkdownBlock] {
+        split(text).filter { block in
+            switch block {
+            case .bullet: return true
+            default: return false
+            }
+        }
+    }
+
+    static func parseBullet(_ line: String) -> MarkdownBlock? {
+        for marker in ["- ", "* ", "+ "] where line.hasPrefix(marker) {
+            let text = String(line.dropFirst(marker.count)).trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty { return .bullet(text) }
+        }
+        return nil
+    }
+
+    static func parseNumbered(_ line: String) -> MarkdownBlock? {
+        let digits = line.prefix(while: { $0.isNumber })
+        guard !digits.isEmpty, digits.count <= 3 else { return nil }
+        let rest = line.dropFirst(digits.count)
+        guard rest.hasPrefix(". ") || rest.hasPrefix(") ") else { return nil }
+        let text = String(rest.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return nil }
+        return .numbered(marker: String(digits), text: text)
+    }
+
+    static func parseQuote(_ line: String) -> MarkdownBlock? {
+        guard line.hasPrefix(">") else { return nil }
+        let text = line.dropFirst().trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : .quote(text)
     }
 }
 

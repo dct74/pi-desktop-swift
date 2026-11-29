@@ -55,6 +55,14 @@ final class AppStore: ObservableObject {
     @Published private(set) var expandedWorkflows: Set<String> = []
     @Published private(set) var expandedToolCalls: Set<String> = []
 
+    func markCopied(_ blockId: String) {
+        copiedBlockId = blockId
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.copiedBlockId == blockId else { return }
+            self.copiedBlockId = nil
+        }
+    }
+
     func toggleThinking(_ id: String) { toggle(&expandedThinking, id) }
     func toggleWorkflow(_ id: String) { toggle(&expandedWorkflows, id) }
     func toggleToolCall(_ id: String) { toggle(&expandedToolCalls, id) }
@@ -100,6 +108,8 @@ final class AppStore: ObservableObject {
     @Published var extensionDialogDraft = ""
     @Published var previewFile: FilePreview?
     @Published private(set) var statusEntries: [String: String] = [:]
+    /// Identifier of the code block whose Copy button currently reads "Copied".
+    @Published private(set) var copiedBlockId: String?
     @Published var selectedSessionPath: URL?
     @Published var composerText = ""
 

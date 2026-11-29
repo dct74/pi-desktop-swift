@@ -201,6 +201,7 @@ private struct MessageList: View {
                     case let .workflow(workflow):
                         WorkflowCard(
                             workflow: workflow,
+                            store: store,
                             isExpanded: store.expandedWorkflows.contains(workflow.id),
                             expandedCallIds: store.expandedToolCalls,
                             onToggle: { store.toggleWorkflow(workflow.id) },
@@ -251,7 +252,7 @@ private struct MessageRow: View {
             }
             if !message.text.isEmpty {
                 if message.role == .assistant {
-                    MarkdownText(text: message.text)
+                    MarkdownText(text: message.text, store: store, ownerId: "msg-\(message.id)")
                 } else {
                     Text(message.text)
                         .textSelection(.enabled)

@@ -154,3 +154,38 @@ struct HighlighterTests {
         #expect(kinds("plain words here", "brainfuck").isEmpty)
     }
 }
+
+@Suite("markdown block parsing")
+struct MarkdownBlockTests {
+    @Test("headings are recognised with their level")
+    func headings() {
+        let blocks = MarkdownSplitter.split("# Title\n\n## Section\n\ntext")
+        #expect(blocks.contains(.heading(level: 1, text: "Title")))
+        #expect(blocks.contains(.heading(level: 2, text: "Section")))
+        #expect(blocks.contains(.prose("text")))
+        #expect(MarkdownSplitter.parseHeading("#nospace") == nil)
+        #expect(MarkdownSplitter.parseHeading("####### seven") == nil)
+    }
+
+    @Test("bullets and numbered items")
+    func lists() {
+        let bullet = MarkdownSplitter.bulletLines("- one\n- two\n  - nested")
+        #expect(bullet == [.bullet("one"), .bullet("two"), .bullet("nested")])
+
+        let numbered = MarkdownSplitter.split("1. first\n2. second\n10) tenth")
+        #expect(numbered == [.numbered(marker: "1", text: "first"), .numbered(marker: "2", text: "second"), .numbered(marker: "10", text: "tenth")])
+    }
+
+    @Test("quotes and paragraphs")
+    func quotes() {
+        #expect(MarkdownSplitter.parseQuote("> quoted") == .quote("quoted"))
+        #expect(MarkdownSplitter.parseQuote("> ") == nil)
+        #expect(MarkdownSplitter.split("para one\nstill same para\n\nnew para") == [.prose("para one\nstill same para"), .prose("new para")])
+    }
+
+    @Test("code fences still win over other block syntax")
+    func codeWins() {
+        let blocks = MarkdownSplitter.split("```bash\n# not a heading\n- not a bullet\n```")
+        #expect(blocks == [.code(language: "bash", text: "# not a heading\n- not a bullet")])
+    }
+}
