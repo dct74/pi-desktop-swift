@@ -11,7 +11,7 @@ struct ContentView: View {
         } detail: {
             switch store.phase {
             case let .failed(message):
-                FailureView(message: message)
+                FailureView(message: message, store: store)
             default:
                 ChatPane(store: store)
             }
@@ -359,9 +359,10 @@ private struct Composer: View {
 
 private struct FailureView: View {
     let message: String
+    @ObservedObject var store: AppStore
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 26))
                 .foregroundStyle(.orange)
@@ -369,6 +370,18 @@ private struct FailureView: View {
                 .multilineTextAlignment(.center)
                 .font(.system(size: 12.5))
                 .textSelection(.enabled)
+            HStack(spacing: 10) {
+                Button("Retry") { store.retryBootstrap() }
+                    .buttonStyle(.borderedProminent)
+                Button("Settings…") { store.showSettings = true }
+                Button("Copy details") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(store.diagnostics, forType: .string)
+                }
+            }
+            Text(store.piBinaryPath.isEmpty ? "pi was not found on PATH" : store.piBinaryPath)
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(.tertiary)
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

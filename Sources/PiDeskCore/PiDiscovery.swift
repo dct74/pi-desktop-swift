@@ -3,12 +3,22 @@ import Foundation
 /// Locates the `pi` CLI. Mirrors the discovery order the Tauri build used:
 /// explicit env overrides, then PATH, then the usual install prefixes.
 public struct PiBinary: Equatable, Sendable {
+    /// The path to execute. Keep the shim (`/opt/homebrew/bin/pi`) rather than
+    /// its symlink target: the shim carries a `#!/usr/bin/env node` shebang and
+    /// only works while node is reachable on PATH.
     public let url: URL
+    /// Symlink target, for diagnostics only.
+    public let resolvedURL: URL
     public let source: String
 
-    public init(url: URL, source: String) {
+    public init(url: URL, resolvedURL: URL? = nil, source: String) {
         self.url = url
+        self.resolvedURL = resolvedURL ?? url.resolvingSymlinksInPath()
         self.source = source
+    }
+
+    public var isNodeScript: Bool {
+        ["js", "mjs", "cjs"].contains(resolvedURL.pathExtension.lowercased())
     }
 }
 
@@ -74,9 +84,38 @@ public enum PiDiscovery {
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
             return nil
         }
-        // Resolve the npm shim so the reported path is the real entry point.
         let resolved = url.resolvingSymlinksInPath()
-        guard FileManager.default.isExecutableFile(atPath: resolved.path) else { return nil }
-        return PiBinary(url: resolved, source: source)
+        guard FileManager.default.isExecutableFile(atPath: url.path)
+            || FileManager.default.isExecutableFile(atPath: resolved.path)
+        else { return nil }
+        return PiBinary(url: url, resolvedURL: resolved, source: source)
+    }
+
+    /// Directories that must be on the child process PATH: a Finder-launched app
+    /// inherits almost nothing, and `pi`'s shebang needs node.
+    public static func childPath(prepending directories: [String]) -> String {
+        let inherited = (ProcessInfo.processInfo.environment["PATH"] ?? "")
+            .split(separator: ":")
+            .map(String.init)
+        var seen = Set<String>()
+        var result: [String] = []
+        for directory in directories + searchDirectories(env: ProcessInfo.processInfo.environment) + inherited {
+            guard !directory.isEmpty, seen.insert(directory).inserted else { continue }
+            result.append(directory)
+        }
+        return result.joined(separator: ":")
+    }
+}
+
+extension PiDiscovery {
+    /// Directory that contains the `node` executable, if any.
+    public static func locateNode(prepending directories: [String]) -> URL? {
+        for directory in directories + searchDirectories(env: ProcessInfo.processInfo.environment) {
+            let candidate = URL(fileURLWithPath: directory).appendingPathComponent("node")
+            if FileManager.default.isExecutableFile(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return nil
     }
 }

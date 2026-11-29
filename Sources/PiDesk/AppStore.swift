@@ -147,6 +147,30 @@ final class AppStore: ObservableObject {
         status = "New session"
     }
 
+    /// Re-runs discovery + spawn without restarting the app (e.g. after the user
+    /// fixes the pi path in Settings).
+    func retryBootstrap() {
+        controller?.stop()
+        controller = nil
+        messages = []
+        streamingText = ""
+        isStreaming = false
+        updateInfo = nil
+        phase = .idle
+        bootstrap()
+    }
+
+    var diagnostics: String {
+        let env = ProcessInfo.processInfo.environment["PATH"] ?? "(empty)"
+        return """
+        pi path: \(piBinaryPath.isEmpty ? "(not found)" : piBinaryPath)
+        override: \(preferences.piPathOverride ?? "(none)")
+        process PATH: \(env)
+        child PATH: \(PiDiscovery.childPath(prepending: []))
+        state: \(phase)
+        """
+    }
+
     func refreshSessions() {
         // Launching always starts on a fresh session: the sidebar is there to
         // pick from, but nothing is opened behind the user's back.

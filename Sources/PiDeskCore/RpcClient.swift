@@ -84,14 +84,24 @@ public final class RpcClient {
         guard process == nil else { return }
 
         let process = Process()
-        process.executableURL = executable
+        let script = executable.resolvingSymlinksInPath()
+        if ["js", "mjs", "cjs"].contains(script.pathExtension.lowercased()),
+           let node = PiDiscovery.locateNode(prepending: [executable.deletingLastPathComponent().path]) {
+            // Resolved npm entry point: run it with node instead of relying on
+            // the shebang lookup.
+            process.executableURL = node
+            process.arguments = [script.path] + baseArguments + extraArguments
+        } else {
+            process.executableURL = executable
+            process.arguments = baseArguments + extraArguments
+        }
         process.currentDirectoryURL = workingDirectory
-        process.arguments = baseArguments + extraArguments
 
         var environment = ProcessInfo.processInfo.environment
+        // A Finder-launched app gets a nearly empty PATH, and pi's
+        // `#!/usr/bin/env node` shebang fails with exit 127 without node on it.
         let binaryDirectory = executable.deletingLastPathComponent().path
-        let existingPath = environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
-        environment["PATH"] = "\(binaryDirectory):\(existingPath)"
+        environment["PATH"] = PiDiscovery.childPath(prepending: [binaryDirectory])
         process.environment = environment
 
         let stdinPipe = Pipe()

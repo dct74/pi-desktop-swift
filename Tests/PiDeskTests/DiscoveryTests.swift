@@ -35,3 +35,31 @@ struct DiscoveryTests {
         #expect(located == nil)
     }
 }
+
+@Suite("child process PATH")
+struct ChildPathTests {
+    @Test("node-capable prefixes are always included")
+    func includesNodePrefixes() {
+        let path = PiDiscovery.childPath(prepending: ["/opt/homebrew/bin"])
+        let parts = path.split(separator: ":").map(String.init)
+        #expect(parts.first == "/opt/homebrew/bin")
+        #expect(parts.contains("/usr/local/bin"))
+        #expect(parts.contains("\(NSHomeDirectory())/.npm-global/bin"))
+        #expect(Set(parts).count == parts.count, "PATH must not contain duplicates")
+    }
+
+    @Test("the shim is kept for execution, the symlink target only for display")
+    func keepsShim() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent("cli.js")
+        try "#!/usr/bin/env node\n".write(to: target, atomically: true, encoding: .utf8)
+        let shim = dir.appendingPathComponent("pi")
+        try FileManager.default.createSymbolicLink(at: shim, withDestinationURL: target)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let located = PiDiscovery.locate(env: ["PATH": dir.path, "HOME": NSHomeDirectory()])
+        #expect(located?.url.lastPathComponent == "pi")
+        #expect(located?.isNodeScript == true)
+    }
+}
