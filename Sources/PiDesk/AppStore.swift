@@ -230,10 +230,11 @@ final class AppStore: ObservableObject {
         previewFile = FilePreview.load(path: expanded)
     }
 
-    /// Falls back to a dock bounce + sound when notifications are unavailable
-    /// (an unsigned build may not be allowed to post them).
+    /// System notifications are unavailable for an ad-hoc signed build, so the
+    /// in-app banner is the primary path and the banner/dock bounce cover the rest.
     func notifyFinished(title: String, body: String, isError: Bool) {
         NotificationPresenter.shared.post(title: title, body: body, activateOnClick: true)
+        ToastPresenter.shared.show(title: title, body: body)
         NSApp.requestUserAttention(isError ? .criticalRequest : .informationalRequest)
     }
 

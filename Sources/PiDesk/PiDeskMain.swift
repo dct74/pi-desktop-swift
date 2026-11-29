@@ -27,7 +27,13 @@ enum PiDeskMain {
 
         NotificationPresenter.shared.prepare()
         installMainMenu(store: store)
-        let delegate = AppDelegate(onReady: { store.bootstrap() })
+        let delegate = AppDelegate(onReady: {
+            store.bootstrap()
+            // Diagnostic hook: `PIDESK_TEST_TOAST=1` shows a banner at launch.
+            if ProcessInfo.processInfo.environment["PIDESK_TEST_TOAST"] == "1" {
+                ToastPresenter.shared.show(title: "pi finished", body: "Click me to bring Pi Desk forward.", duration: 30)
+            }
+        })
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
         app.run()
