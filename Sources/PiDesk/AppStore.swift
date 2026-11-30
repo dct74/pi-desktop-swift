@@ -184,9 +184,10 @@ final class AppStore: ObservableObject {
     }
 
     func refreshSessions() {
-        // Launching always starts on a fresh session: the sidebar is there to
-        // pick from, but nothing is opened behind the user's back.
-        sessions = sessionStore.listSessions()
+        Task {
+            let loaded = await sessionStore.listSessionsInBackground()
+            sessions = loaded
+        }
     }
 
     func open(session: SessionSummary) async {
@@ -313,8 +314,10 @@ final class AppStore: ObservableObject {
                         path: old.path,
                         cwd: old.cwd,
                         title: name,
-                        modified: Date(),
-                        size: old.size
+                        modified: old.modified,
+                        size: old.size,
+                        messageCount: old.messageCount,
+                        isNamed: true
                     )
                 }
                 status = "Renamed to \(name)"

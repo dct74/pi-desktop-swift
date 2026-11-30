@@ -7,14 +7,28 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
     public let title: String
     public let modified: Date
     public let size: Int64
+    public let messageCount: Int
+    /// True when the title came from a `session_info` entry (pi's `/name`).
+    public let isNamed: Bool
 
-    public init(id: String, path: URL, cwd: String, title: String, modified: Date, size: Int64) {
+    public init(
+        id: String,
+        path: URL,
+        cwd: String,
+        title: String,
+        modified: Date,
+        size: Int64,
+        messageCount: Int = 0,
+        isNamed: Bool = false
+    ) {
         self.id = id
         self.path = path
         self.cwd = cwd
         self.title = title
         self.modified = modified
         self.size = size
+        self.messageCount = messageCount
+        self.isNamed = isNamed
     }
 
     public var projectName: String {
@@ -24,11 +38,9 @@ public struct SessionSummary: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Scans `~/.pi/agent/sessions` for session files.
-///
-/// Only the first chunk of each file is parsed (header + title) and results are
-/// memoised by (path, size, mtime), so listing stays instant on a directory with
-/// hundreds of megabytes of history.
+/// Scans `~/.pi/agent/sessions` the way `pi -r` does: every `.jsonl` file is read
+/// in full, because a rename (`/name`) is appended as a `session_info` entry at
+/// the end of the transcript. Results are memoised by (path, size, mtime).
 public final class SessionStore {
     private struct CacheEntry {
         let size: Int64
@@ -37,7 +49,6 @@ public final class SessionStore {
     }
 
     private let sessionsRoot: URL
-    private let headerReadLimit = 256 * 1024
     private var cache: [String: CacheEntry] = [:]
     private let lock = NSLock()
 
@@ -59,101 +70,204 @@ public final class SessionStore {
     public var root: URL { sessionsRoot }
 
     public func listSessions() -> [SessionSummary] {
-        guard let enumerator = FileManager.default.enumerator(
-            at: sessionsRoot,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return []
+        let files = sessionFiles()
+        guard !files.isEmpty else { return [] }
+
+        // Parsing is CPU-bound (byte scans + a little JSON); fan it out across
+        // cores so a 100 MB history stays well under a second.
+        var slots = [SessionSummary?](repeating: nil, count: files.count)
+        let slotLock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: files.count) { index in
+            guard let summary = self.summary(for: files[index]) else { return }
+            slotLock.lock()
+            slots[index] = summary
+            slotLock.unlock()
         }
 
-        var summaries: [SessionSummary] = []
-        var seenPaths = Set<String>()
-
-        for case let url as URL in enumerator where url.pathExtension.lowercased() == "jsonl" {
-            seenPaths.insert(url.path)
-            if let summary = summary(for: url) {
-                summaries.append(summary)
-            }
-        }
-
+        let summaries = slots.compactMap { $0 }
+        let known = Set(files.map(\.path))
         lock.lock()
-        cache = cache.filter { seenPaths.contains($0.key) }
+        cache = cache.filter { known.contains($0.key) }
         lock.unlock()
 
         return summaries.sorted { $0.modified > $1.modified }
     }
 
+    /// Mirrors `pi -r`: `sessions/<project>/*.jsonl`, one level deep. Subagent
+    /// runs live several levels down (…/<uuid>/run-0/session.jsonl) and pi does
+    /// not list them, so neither do we — otherwise the sidebar shows sessions the
+    /// CLI never offers.
+    private func sessionFiles() -> [URL] {
+        let fm = FileManager.default
+        guard let children = try? fm.contentsOfDirectory(
+            at: sessionsRoot,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        var files: [URL] = []
+        for child in children {
+            let isDirectory = (try? child.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            if isDirectory {
+                let entries = (try? fm.contentsOfDirectory(
+                    at: child,
+                    includingPropertiesForKeys: nil,
+                    options: [.skipsHiddenFiles]
+                )) ?? []
+                files.append(contentsOf: entries.filter { $0.pathExtension.lowercased() == "jsonl" })
+            } else if child.pathExtension.lowercased() == "jsonl" {
+                files.append(child)
+            }
+        }
+        return files
+    }
+
+    /// Scanning reads whole transcripts; keep it off the main thread.
+    public func listSessionsInBackground() async -> [SessionSummary] {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: self.listSessions())
+            }
+        }
+    }
+
     func summary(for url: URL) -> SessionSummary? {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let size = Int64(values?.fileSize ?? 0)
-        let modified = values?.contentModificationDate ?? Date.distantPast
+        let fileModified = values?.contentModificationDate ?? Date.distantPast
 
         lock.lock()
-        if let cached = cache[url.path], cached.size == size, cached.modified == modified {
+        if let cached = cache[url.path], cached.size == size, cached.modified == fileModified {
             lock.unlock()
             return cached.summary
         }
         lock.unlock()
 
-        guard let parsed = SessionFileParser.parse(url: url, limit: headerReadLimit, size: size, modified: modified) else {
+        guard let parsed = SessionFileParser.parse(url: url, size: size, fileModified: fileModified) else {
             return nil
         }
 
         lock.lock()
-        cache[url.path] = CacheEntry(size: size, modified: modified, summary: parsed)
+        cache[url.path] = CacheEntry(size: size, modified: fileModified, summary: parsed)
         lock.unlock()
         return parsed
     }
 }
 
 enum SessionFileParser {
-    static func parse(url: URL, limit: Int, size: Int64, modified: Date) -> SessionSummary? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
+    private static let chunkSize = 4 * 1024 * 1024
+    private static let sessionInfoNeedle = Array("\"session_info\"".utf8)
+    private static let messageNeedle = Array("\"type\":\"message\"".utf8)
+    private static let userNeedle = Array("\"role\":\"user\"".utf8)
+    private static let timestampNeedle = Array("\"timestamp\":\"".utf8)
 
-        let data = (try? handle.read(upToCount: limit)) ?? Data()
-        guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return nil }
+    /// Streams the file in 4 MB chunks and only decodes the lines that matter:
+    /// the header, `session_info` entries (renames) and the first user message.
+    /// Needle lookups use `memmem` — `Data.contains(Data)` costs ~0.3 ms per line,
+    /// which turned a 100 MB scan into 15 s.
+    static func parse(url: URL, size: Int64, fileModified: Date) -> SessionSummary? {
+        let started = Date()
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer {
+            try? handle.close()
+            if ProcessInfo.processInfo.environment["PIDESK_SCAN_DEBUG"] == "1" {
+                let ms = Int(Date().timeIntervalSince(started) * 1000)
+                FileHandle.standardError.write(Data("[scan] \(ms)ms \(size / 1024)KB \(url.lastPathComponent)\n".utf8))
+            }
+        }
 
         var sessionId: String?
         var cwd: String?
         var name: String?
         var firstUserText: String?
+        var messageCount = 0
+        var lastActivity: Date?
+        var headerTimestamp: Date?
+        var isFirstLine = true
+        var sawHeader = false
+        var carry: [UInt8] = []
 
-        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
-            guard let lineData = line.data(using: .utf8),
-                  let entry = try? JSONSerialization.jsonObject(with: lineData) as? JsonObject,
-                  let type = entry["type"] as? String
-            else {
-                continue
-            }
+        func handleLine(_ linePtr: UnsafeRawPointer, _ length: Int) {
+            guard length > 0 else { return }
 
-            switch type {
-            case "session":
-                sessionId = entry["id"] as? String
-                cwd = entry["cwd"] as? String
-            case "session_info":
-                if let raw = entry["name"] as? String, !raw.trimmingCharacters(in: .whitespaces).isEmpty {
-                    name = raw.trimmingCharacters(in: .whitespaces)
+            do {
+                func decode() -> JsonObject? {
+                    let data = Data(bytes: linePtr, count: length)
+                    return (try? JSONSerialization.jsonObject(with: data)) as? JsonObject
                 }
-            case "message":
-                guard firstUserText == nil,
-                      let message = entry["message"] as? JsonObject,
-                      (message["role"] as? String) == "user"
-                else { continue }
-                firstUserText = userText(from: message)
-            default:
-                continue
+
+                if isFirstLine {
+                    isFirstLine = false
+                    guard let entry = decode(), (entry["type"] as? String) == "session" else { return }
+                    sawHeader = true
+                    sessionId = entry["id"] as? String
+                    cwd = entry["cwd"] as? String
+                    headerTimestamp = parseTimestamp(entry["timestamp"] as? String)
+                    return
+                }
+
+                if contains(linePtr, length, sessionInfoNeedle) {
+                    guard let entry = decode(), entry["type"] as? String == "session_info" else { return }
+                    let raw = (entry["name"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+                    name = raw.isEmpty ? nil : raw
+                    return
+                }
+
+                guard contains(linePtr, length, messageNeedle) else { return }
+                messageCount += 1
+
+                if let stamp = lastTimestamp(linePtr, length), let date = parseTimestamp(stamp) {
+                    if lastActivity == nil || date > lastActivity! {
+                        lastActivity = date
+                    }
+                }
+
+                if firstUserText == nil, contains(linePtr, length, userNeedle), let entry = decode(),
+                   let message = entry["message"] as? JsonObject {
+                    firstUserText = userText(from: message)
+                }
             }
         }
 
+        while true {
+            guard let chunk = try? handle.read(upToCount: chunkSize), !chunk.isEmpty else { break }
+            carry.append(contentsOf: chunk)
+
+            var lineStart = 0
+            carry.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                let count = raw.count
+                while lineStart < count {
+                    guard let found = memchr(base.advanced(by: lineStart), 0x0A, count - lineStart) else {
+                        break
+                    }
+                    let newline = UnsafeRawPointer(found) - base
+                    handleLine(base.advanced(by: lineStart), newline - lineStart)
+                    lineStart = newline + 1
+                }
+            }
+            if lineStart > 0 {
+                carry.removeFirst(lineStart)
+            }
+        }
+        if !carry.isEmpty {
+            carry.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    handleLine(base, raw.count)
+                }
+            }
+        }
+
+        guard sawHeader else { return nil }
+
         let fallbackId = url.deletingPathExtension().lastPathComponent
-        let id = sessionId ?? fallbackId
-        let workingDirectory = cwd ?? Self.projectPathFromDirectoryName(url.deletingLastPathComponent().lastPathComponent)
-            ?? NSHomeDirectory()
+        let headerCwd = cwd ?? projectPath(fromDirectoryName: url.deletingLastPathComponent().lastPathComponent)
+        let workingDirectory = headerCwd ?? NSHomeDirectory()
 
         let title: String
-        if let name, !name.isEmpty {
+        if let name {
             title = name
         } else if let firstUserText, !firstUserText.isEmpty {
             title = String(firstUserText.prefix(80))
@@ -162,13 +276,81 @@ enum SessionFileParser {
         }
 
         return SessionSummary(
-            id: id,
+            id: sessionId ?? fallbackId,
             path: url,
             cwd: workingDirectory,
             title: title,
-            modified: modified,
-            size: size
+            modified: lastActivity ?? headerTimestamp ?? fileModified,
+            size: size,
+            messageCount: messageCount,
+            isNamed: name != nil
         )
+    }
+
+    // MARK: - byte helpers
+
+    private static func memchrBytes(_ buffer: [UInt8], from offset: Int) -> Int? {
+        guard offset < buffer.count else { return nil }
+        return buffer.withUnsafeBytes { raw -> Int? in
+            guard let base = raw.baseAddress else { return nil }
+            guard let found = memchr(base.advanced(by: offset), 0x0A, buffer.count - offset) else { return nil }
+            return UnsafeRawPointer(found) - base
+        }
+    }
+
+    private static func contains(_ ptr: UnsafeRawPointer, _ length: Int, _ needle: [UInt8]) -> Bool {
+        guard length >= needle.count else { return false }
+        return needle.withUnsafeBufferPointer { pattern -> Bool in
+            guard let patternBase = pattern.baseAddress else { return false }
+            return memmem(ptr, length, patternBase, pattern.count) != nil
+        }
+    }
+
+    private static func lastTimestamp(_ ptr: UnsafeRawPointer, _ length: Int) -> String? {
+        var searchOffset = 0
+        var lastMatch: Int?
+        while searchOffset < length {
+            let slice = ptr.advanced(by: searchOffset)
+            let remaining = length - searchOffset
+            let found: UnsafeMutableRawPointer? = timestampNeedle.withUnsafeBufferPointer { pattern in
+                guard let patternBase = pattern.baseAddress else { return nil }
+                return memmem(slice, remaining, patternBase, pattern.count)
+            }
+            guard let found else { break }
+            let index = UnsafeRawPointer(found) - ptr
+            lastMatch = index
+            searchOffset = index + timestampNeedle.count
+            if searchOffset >= length { break }
+        }
+        guard let lastMatch else { return nil }
+        let valueStart = lastMatch + timestampNeedle.count
+        var cursor = valueStart
+        while cursor < length {
+            if ptr.load(fromByteOffset: cursor, as: UInt8.self) == 0x22 { break }
+            cursor += 1
+        }
+        guard cursor > valueStart else { return nil }
+        let data = Data(bytes: ptr.advanced(by: valueStart), count: cursor - valueStart)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Creating an ISO8601DateFormatter costs ~0.5 ms (ICU setup), which made a
+    /// 100 MB scan take seconds. Two shared instances, one per flavour.
+    private static let fractionalFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static let plainFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    static func parseTimestamp(_ raw: String?) -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        return fractionalFormatter.date(from: raw) ?? plainFormatter.date(from: raw)
     }
 
     static func userText(from message: JsonObject) -> String {
@@ -188,7 +370,7 @@ enum SessionFileParser {
 
     /// pi stores sessions under `--Users-apple-Documents-project--`, which lets
     /// the sidebar show a project even when the header is unreadable.
-    static func projectPathFromDirectoryName(_ name: String) -> String? {
+    static func projectPath(fromDirectoryName name: String) -> String? {
         guard name.hasPrefix("--"), name.hasSuffix("--") else { return nil }
         let inner = String(name.dropFirst(2).dropLast(2))
         guard !inner.isEmpty else { return nil }

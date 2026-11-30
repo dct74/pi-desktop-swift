@@ -35,7 +35,8 @@ enum SelfTest {
         let started = Date()
         let sessions = store.listSessions()
         let listMs = Int(Date().timeIntervalSince(started) * 1000)
-        check("session scan", sessions.count > 0, "\(sessions.count) sessions in \(listMs)ms")
+        let named = sessions.filter(\.isNamed).count
+        check("session scan", sessions.count > 0, "\(sessions.count) sessions (\(named) named) in \(listMs)ms")
         check("session scan cached", store.listSessions().count == sessions.count)
 
         guard let sample = sessions.first else {

@@ -98,3 +98,105 @@ struct SessionStoreTests {
         #expect(first == second)
     }
 }
+
+@Suite("session titles follow pi's rules")
+struct SessionTitleTests {
+    private func makeRoot() throws -> URL {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("pidesk-titles-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+
+    private func write(_ lines: [String], in root: URL, name: String = "s.jsonl") throws -> URL {
+        let url = root.appendingPathComponent(name)
+        try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    @Test("a rename at the end of the transcript wins over the first message")
+    func renameAtEndWins() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        // 3000 filler lines push the rename far past any "read the head" limit.
+        var lines = [#"{"type":"session","id":"s1","cwd":"/tmp","timestamp":"2026-01-01T00:00:00.000Z"}"#]
+        lines.append(#"{"type":"message","message":{"role":"user","content":"original prompt"}}"#)
+        for index in 0..<3000 {
+            lines.append(#"{"type":"message","timestamp":"2026-01-01T00:01:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"step \#(index)"}]}}"#)
+        }
+        lines.append(#"{"type":"session_info","name":"Renamed later"}"#)
+        _ = try write(lines, in: root)
+
+        let session = SessionStore(sessionsRoot: root).listSessions().first
+        #expect(session?.title == "Renamed later")
+        #expect(session?.isNamed == true)
+    }
+
+    @Test("clearing the name falls back to the first user message")
+    func clearedNameFallsBack() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try write([
+            #"{"type":"session","id":"s1","cwd":"/tmp"}"#,
+            #"{"type":"message","message":{"role":"user","content":"first prompt"}}"#,
+            #"{"type":"session_info","name":"Named"}"#,
+            #"{"type":"session_info","name":""}"#,
+        ], in: root)
+
+        let session = SessionStore(sessionsRoot: root).listSessions().first
+        #expect(session?.title == "first prompt")
+        #expect(session?.isNamed == false)
+    }
+
+    @Test("ordering uses the last message timestamp, not the file mtime")
+    func ordersByActivity() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let older = try write([
+            #"{"type":"session","id":"old","cwd":"/tmp"}"#,
+            #"{"type":"message","timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"old"}}"#,
+        ], in: root, name: "old.jsonl")
+        _ = try write([
+            #"{"type":"session","id":"new","cwd":"/tmp"}"#,
+            #"{"type":"message","timestamp":"2026-02-01T00:00:00.000Z","message":{"role":"user","content":"new"}}"#,
+        ], in: root, name: "new.jsonl")
+        // Make the older session look newer on disk; pi sorts by message time.
+        try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: older.path)
+
+        let ids = SessionStore(sessionsRoot: root).listSessions().map(\.id)
+        #expect(ids == ["new", "old"])
+    }
+
+    @Test("message count is reported")
+    func countsMessages() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try write([
+            #"{"type":"session","id":"s1","cwd":"/tmp"}"#,
+            #"{"type":"message","message":{"role":"user","content":"one"}}"#,
+            #"{"type":"message","message":{"role":"assistant","content":"two"}}"#,
+        ], in: root)
+        #expect(SessionStore(sessionsRoot: root).listSessions().first?.messageCount == 2)
+    }
+}
+
+@Suite("listing parity with pi")
+struct SessionListingParityTests {
+    @Test("subagent runs nested deeper are not listed")
+    func skipsNestedSubagentSessions() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("pidesk-parity-\(UUID().uuidString)")
+        let project = root.appendingPathComponent("--Users-apple-demo--")
+        let nested = project.appendingPathComponent("abc123/def456/run-0")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try #"{"type":"session","id":"real","cwd":"/Users/apple/demo"}"#
+            .write(to: project.appendingPathComponent("real.jsonl"), atomically: true, encoding: .utf8)
+        try #"{"type":"session","id":"subagent","cwd":"/Users/apple/demo"}"#
+            .write(to: nested.appendingPathComponent("session.jsonl"), atomically: true, encoding: .utf8)
+
+        let ids = SessionStore(sessionsRoot: root).listSessions().map(\.id)
+        #expect(ids == ["real"])
+    }
+}
