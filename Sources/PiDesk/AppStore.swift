@@ -100,6 +100,7 @@ final class AppStore: ObservableObject {
     @Published private(set) var updateInfo: PiUpdateInfo?
     @Published private(set) var checkingUpdates = false
     @Published var showSettings = false
+    @Published var sidebarVisible = true
     @Published var windowTitle = "Pi Desk"
     @Published var showTreeSheet = false
     @Published var showPackages = false

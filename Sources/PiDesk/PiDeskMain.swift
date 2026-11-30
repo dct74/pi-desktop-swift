@@ -24,6 +24,26 @@ enum PiDeskMain {
         window.title = "Pi Desk"
         window.titlebarAppearsTransparent = true
 
+        // AppKit injects its own sidebar toggle right after the traffic lights
+        // (`com.apple.SwiftUI.navigationSplitView.toggleSidebar`) and offers no
+        // way to space it; SwiftUI's `.toolbar(removing:)` has no effect here.
+        // Drop it so the SwiftUI toggle — which carries our padding — is the only
+        // one. SwiftUI re-adds it on layout changes, so retry a few times.
+        func stripAppKitSidebarToggle(attempt: Int = 0) {
+            guard let toolbar = window.toolbar else { return }
+            let target = "com.apple.SwiftUI.navigationSplitView.toggleSidebar"
+            for index in stride(from: toolbar.items.count - 1, through: 0, by: -1)
+            where toolbar.items[index].itemIdentifier.rawValue == target {
+                toolbar.removeItem(at: index)
+            }
+            if attempt < 5 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    stripAppKitSidebarToggle(attempt: attempt + 1)
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { stripAppKitSidebarToggle() }
+
         // SwiftUI must not drive the window size: with a sizing option set, the
         // hosting controller resizes the window to its ideal content size on
         // every layout pass, which throws away the restored frame.

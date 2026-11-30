@@ -5,7 +5,7 @@ struct ContentView: View {
     @ObservedObject var store: AppStore
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: sidebarVisibility) {
             SessionSidebar(store: store)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
         } detail: {
@@ -16,6 +16,8 @@ struct ContentView: View {
                 ChatPane(store: store)
             }
         }
+        .toolbar(removing: .sidebarToggle)
+        .toolbarRole(.editor)
         .frame(minWidth: 820, minHeight: 520)
         .preferredColorScheme(colorScheme)
         .sheet(isPresented: $store.showSettings) {
@@ -42,6 +44,15 @@ struct ContentView: View {
         .onChange(of: store.windowTitle) { _, title in
             NSApp.windows.first?.title = title
         }
+    }
+
+    /// AppKit places its own sidebar toggle flush against the traffic lights and
+    /// gives no way to space it; replacing it lets the gap be tuned.
+    private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { store.sidebarVisible ? .all : .detailOnly },
+            set: { store.sidebarVisible = $0 != .detailOnly }
+        )
     }
 
     private var colorScheme: ColorScheme? {
@@ -93,6 +104,16 @@ private struct SessionSidebar: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    store.sidebarVisible.toggle()
+                } label: {
+                    Image(systemName: "sidebar.leading")
+                        .padding(.leading, 16)
+                }
+                .help(store.sidebarVisible ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)")
+                .accessibilityLabel(store.sidebarVisible ? "Hide sidebar" : "Show sidebar")
+            }
             // Image (not Label) on purpose: a Label makes AppKit add its own
             // tooltip from the title, which lands in a different spot than our
             // .help() and makes the tip jump after a moment.
@@ -101,7 +122,6 @@ private struct SessionSidebar: View {
                     store.startNewSession()
                 } label: {
                     Image(systemName: "square.and.pencil")
-                        .padding(.leading, 14)   // wider gap from the traffic lights
                 }
                 .help("New session (⌘N)")
                 .accessibilityLabel("New session")
