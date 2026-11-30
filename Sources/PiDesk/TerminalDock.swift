@@ -250,6 +250,7 @@ final class SettingsDraft: ObservableObject {
     @Published var uiSize: Double = FontSettings.default.uiSize
     @Published var chatFamily: String = FontSettings.systemFamilyLabel
     @Published var chatSize: Double = FontSettings.default.chatSize
+    @Published var sidebarWidth: Double = AppPreferences.defaultSidebarWidth
 
     var fonts: FontSettings {
         FontSettings(
@@ -265,7 +266,11 @@ final class SettingsDraft: ObservableObject {
             piPathOverride: piPathOverrideText.trimmingCharacters(in: .whitespaces).isEmpty ? nil : piPathOverrideText,
             appearance: appearance,
             terminalHeight: terminalHeight,
-            fonts: fonts
+            fonts: fonts,
+            // Carried through untouched: the sheet does not edit the layout, and
+            // rebuilding it with the initialiser default would reset the column width
+            // every time Settings is opened and closed.
+            sidebarWidth: sidebarWidth
         )
     }
 
@@ -277,6 +282,7 @@ final class SettingsDraft: ObservableObject {
         uiSize = prefs.fonts.uiSize
         chatFamily = prefs.fonts.chatFamily ?? FontSettings.systemFamilyLabel
         chatSize = prefs.fonts.chatSize
+        sidebarWidth = prefs.sidebarWidth
     }
 
     func browseForPi() {
