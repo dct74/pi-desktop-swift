@@ -100,7 +100,7 @@ struct InlineMarkdownText: View {
         } else {
             Text(MarkdownText.attributed(markdown))
                 .textSelection(.enabled)
-                .font(.system(size: size, weight: weight))
+                .font(AppFont.chat(size, weight: weight))
                 .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,7 +148,8 @@ struct LinkTextView: NSViewRepresentable {
 
     private func attributed() -> NSAttributedString {
         let mutable = NSMutableAttributedString(attributedString: NSAttributedString(MarkdownText.attributed(markdown)))
-        let font = NSFont.systemFont(ofSize: size, weight: weight.nsWeight)
+        // AppKit side of the link paragraphs: honour the chat font settings too.
+        let font = AppFont.nsChatFont(size: size, weight: weight.nsWeight)
         let full = NSRange(location: 0, length: mutable.length)
         mutable.addAttributes([
             .font: font,
@@ -208,7 +209,7 @@ struct CodeBlockView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text(language?.uppercased() ?? "CODE")
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(AppFont.chat(9.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
@@ -217,7 +218,7 @@ struct CodeBlockView: View {
                     store.markCopied(identifier)
                 } label: {
                     Text(justCopied ? "Copied" : "Copy")
-                        .font(.system(size: 9.5))
+                        .font(AppFont.chat(9.5))
                         .foregroundStyle(justCopied ? Color.green : Color.secondary)
                 }
                 .buttonStyle(.plain)
@@ -230,7 +231,7 @@ struct CodeBlockView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(Self.highlighted(code, language: language))
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .font(AppFont.mono(11.5))
                     .textSelection(.enabled)
                     .padding(8)
             }
@@ -287,7 +288,7 @@ struct MarkdownTable: View {
                 GridRow {
                     ForEach(Array(header.enumerated()), id: \.offset) { index, cell in
                         Text(MarkdownText.attributed(cell))
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(AppFont.chat(11.5, weight: .semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -299,7 +300,7 @@ struct MarkdownTable: View {
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(MarkdownText.attributed(cell))
-                                .font(.system(size: 11.5))
+                                .font(AppFont.chat(11.5))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .frame(maxWidth: .infinity, alignment: .leading)

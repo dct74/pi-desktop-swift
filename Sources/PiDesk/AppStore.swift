@@ -121,6 +121,7 @@ final class AppStore: ObservableObject {
     private var controller: PiSessionController?
     private let sessionStore = SessionStore()
     let settingsStore = SettingsStore()
+    @Published private(set) var availableFontFamilies: [String] = []
     @Published private(set) var preferences = AppPreferences.default
     private var currentSessionPath: URL?
 
@@ -136,6 +137,7 @@ final class AppStore: ObservableObject {
         guard controller == nil else { return }
         phase = .starting
         preferences = settingsStore.load()
+        AppFont.current = preferences.fonts
 
         guard let binary = locatePi() else {
             phase = .failed("Could not find the `pi` CLI. Install it with:\n  npm install -g @earendil-works/pi-coding-agent")
@@ -321,6 +323,11 @@ final class AppStore: ObservableObject {
         Task { try? await controller.abort() }
     }
 
+    func loadFontFamiliesIfNeeded() {
+        guard availableFontFamilies.isEmpty else { return }
+        availableFontFamilies = FontCatalog.availableFamilies()
+    }
+
     // MARK: - M5 actions
 
     func answerExtensionDialog(value: String?, confirmed: Bool?) {
@@ -443,6 +450,7 @@ final class AppStore: ObservableObject {
 
     func savePreferences(_ next: AppPreferences) {
         preferences = next
+        AppFont.current = next.fonts
         settingsStore.save(next)
         if let binary = locatePi() {
             piBinaryPath = binary.url.path

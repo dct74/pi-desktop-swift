@@ -129,9 +129,9 @@ private struct SessionRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(session.title)
                 .lineLimit(1)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(AppFont.ui(12.5, weight: .medium))
             Text(session.modified, format: .relative(presentation: .named))
-                .font(.system(size: 10.5))
+                .font(AppFont.ui(10.5))
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
@@ -213,7 +213,7 @@ private struct MessageList: View {
                         store.loadEarlierRows()
                     } label: {
                         Text("Load \(min(store.hiddenRowCount, AppStore.pageSize)) earlier entries")
-                            .font(.system(size: 10.5))
+                            .font(AppFont.ui(10.5))
                             .padding(.vertical, 3)
                     }
                     .buttonStyle(.plain)
@@ -247,7 +247,7 @@ private struct MessageList: View {
                 if store.isStreaming {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("pi is working…").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text("pi is working…").font(AppFont.ui(11)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -271,7 +271,7 @@ private struct MessageRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(label)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(AppFont.ui(10.5, weight: .semibold))
                     .foregroundStyle(labelColor)
                 Spacer()
             }
@@ -288,7 +288,7 @@ private struct MessageRow: View {
                 } else {
                     Text(message.text)
                         .textSelection(.enabled)
-                        .font(.system(size: 12.5))
+                        .font(AppFont.ui(12.5))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -325,7 +325,7 @@ private struct Composer: View {
                 VStack(alignment: .leading, spacing: 3) {
                     TextField("Message pi…", text: $store.composerText, axis: .vertical)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
+                        .font(AppFont.ui(12.5))
                         .lineLimit(1...8)
                         .onSubmit { store.send() }
                     if store.isStreaming {
@@ -336,7 +336,7 @@ private struct Composer: View {
                                 store.sendAsSteer ? "steer: delivered after current tool calls" : "follow-up: delivered when the run ends",
                                 systemImage: store.sendAsSteer ? "arrow.turn.down.right" : "tray.and.arrow.down"
                             )
-                            .font(.system(size: 9.5))
+                            .font(AppFont.ui(9.5))
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
@@ -382,7 +382,7 @@ private struct Composer: View {
                         store.clearQueue()
                     } label: {
                         Label("\(store.queue.total) queued · clear", systemImage: "xmark.circle")
-                            .font(.system(size: 10.5))
+                            .font(AppFont.ui(10.5))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.orange)
@@ -394,7 +394,7 @@ private struct Composer: View {
                         .truncationMode(.middle)
                 }
             }
-            .font(.system(size: 10.5))
+            .font(AppFont.ui(10.5))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
@@ -409,11 +409,11 @@ private struct FailureView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 26))
+                .font(AppFont.ui(26))
                 .foregroundStyle(.orange)
             Text(message)
                 .multilineTextAlignment(.center)
-                .font(.system(size: 12.5))
+                .font(AppFont.ui(12.5))
                 .textSelection(.enabled)
             HStack(spacing: 10) {
                 Button("Retry") { store.retryBootstrap() }
@@ -425,7 +425,7 @@ private struct FailureView: View {
                 }
             }
             Text(store.piBinaryPath.isEmpty ? "pi was not found on PATH" : store.piBinaryPath)
-                .font(.system(size: 10.5, design: .monospaced))
+                .font(AppFont.mono(10.5))
                 .foregroundStyle(.tertiary)
         }
         .padding(40)
@@ -463,7 +463,7 @@ private struct ModelMenu: View {
                 store.currentModelId.isEmpty ? "Model" : store.currentModelId,
                 systemImage: "cpu"
             )
-            .font(.system(size: 10.5))
+            .font(AppFont.ui(10.5))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -488,7 +488,7 @@ private struct ThinkingMenu: View {
             }
         } label: {
             Label(store.currentThinking.isEmpty ? "thinking" : store.currentThinking, systemImage: "brain")
-                .font(.system(size: 10.5))
+                .font(AppFont.ui(10.5))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -519,7 +519,7 @@ private struct SessionMenu: View {
             }
         } label: {
             Label("Session", systemImage: "slider.horizontal.3")
-                .font(.system(size: 10.5))
+                .font(AppFont.ui(10.5))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -533,7 +533,7 @@ private struct SessionTreeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Session tree").font(.system(size: 13, weight: .semibold))
+                Text("Session tree").font(AppFont.ui(13, weight: .semibold))
                 Spacer()
                 Button("Reload") { store.loadSessionTree() }
                 Button("Done") { isPresented = false }
@@ -552,14 +552,14 @@ private struct SessionTreeSheet: View {
                             Text(String(repeating: "  ", count: min(row.depth, 12)))
                             if row.depth > 12 {
                                 Text("#\(row.depth)")
-                                    .font(.system(size: 9, design: .monospaced))
+                                    .font(AppFont.mono(9))
                                     .foregroundStyle(.tertiary)
                             }
                             Text(row.isLeaf ? "●" : "○")
                                 .foregroundStyle(row.isLeaf ? Color.accentColor : .secondary)
-                                .font(.system(size: 8))
+                                .font(AppFont.ui(8))
                             Text(row.label)
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(AppFont.mono(11))
                                 .foregroundStyle(row.isLeaf ? .primary : .secondary)
                                 .lineLimit(1)
                         }
@@ -581,7 +581,7 @@ private struct ForkSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Fork from a message").font(.system(size: 13, weight: .semibold))
+                Text("Fork from a message").font(AppFont.ui(13, weight: .semibold))
                 Spacer()
                 Button("Cancel") { isPresented = false }
             }
@@ -600,7 +600,7 @@ private struct ForkSheet: View {
                                 store.fork(from: option)
                             } label: {
                                 Text(option.text)
-                                    .font(.system(size: 11.5))
+                                    .font(AppFont.ui(11.5))
                                     .lineLimit(2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 12)
@@ -627,10 +627,10 @@ struct ExtensionDialogSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(dialog.title.isEmpty ? "Extension" : dialog.title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(AppFont.ui(13, weight: .semibold))
             if let message = dialog.message, !message.isEmpty {
                 Text(message)
-                    .font(.system(size: 12))
+                    .font(AppFont.ui(12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -658,7 +658,7 @@ struct ExtensionDialogSheet: View {
                 dialogActions(value: store.extensionDialogDraft)
             case .editor:
                 TextEditor(text: $store.extensionDialogDraft)
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .font(AppFont.mono(11.5))
                     .frame(minHeight: 180)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.12)))
                 dialogActions(value: store.extensionDialogDraft)
@@ -666,7 +666,7 @@ struct ExtensionDialogSheet: View {
 
             if let timeout = dialog.timeoutMs, timeout > 0 {
                 Text("auto-cancels in \(timeout / 1000)s")
-                    .font(.system(size: 10))
+                    .font(AppFont.ui(10))
                     .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)
@@ -696,7 +696,7 @@ struct FilePreviewSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(preview.path)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(AppFont.mono(11))
                     .lineLimit(1)
                     .truncationMode(.head)
                 Spacer()
@@ -715,14 +715,14 @@ struct FilePreviewSheet: View {
             } else {
                 ScrollView([.vertical, .horizontal]) {
                     Text(preview.text)
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(AppFont.mono(11))
                         .textSelection(.enabled)
                         .padding(12)
                 }
                 if preview.truncated {
                     Divider()
                     Text("Truncated at \(FilePreview.byteLimit / 1024) KB")
-                        .font(.system(size: 10))
+                        .font(AppFont.ui(10))
                         .foregroundStyle(.secondary)
                         .padding(8)
                 }
@@ -832,16 +832,16 @@ struct AttachmentChips: View {
                     .clipShape(RoundedRectangle(cornerRadius: 4))
             } else {
                 Image(systemName: "doc.text")
-                    .font(.system(size: 10))
+                    .font(AppFont.ui(10))
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
-                    .font(.system(size: 10.5))
+                    .font(AppFont.ui(10.5))
                     .lineLimit(1)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 9))
+                        .font(AppFont.ui(9))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -849,7 +849,7 @@ struct AttachmentChips: View {
                 store.removeAttachment(id: id)
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 10))
+                    .font(AppFont.ui(10))
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)

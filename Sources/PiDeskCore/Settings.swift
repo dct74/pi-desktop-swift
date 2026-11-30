@@ -10,17 +10,25 @@ public struct AppPreferences: Equatable, Sendable {
     public var piPathOverride: String?
     public var appearance: Appearance
     public var terminalHeight: Double
+    public var fonts: FontSettings
 
     public static let `default` = AppPreferences(
         piPathOverride: nil,
         appearance: .system,
-        terminalHeight: 220
+        terminalHeight: 220,
+        fonts: .default
     )
 
-    public init(piPathOverride: String?, appearance: Appearance, terminalHeight: Double) {
+    public init(
+        piPathOverride: String?,
+        appearance: Appearance,
+        terminalHeight: Double,
+        fonts: FontSettings = .default
+    ) {
         self.piPathOverride = piPathOverride
         self.appearance = appearance
         self.terminalHeight = terminalHeight
+        self.fonts = fonts
     }
 }
 
@@ -31,6 +39,10 @@ public final class SettingsStore {
         static let piPath = "pidesk.piPath"
         static let appearance = "pidesk.appearance"
         static let terminalHeight = "pidesk.terminalHeight"
+        static let uiFontFamily = "pidesk.uiFontFamily"
+        static let uiFontSize = "pidesk.uiFontSize"
+        static let chatFontFamily = "pidesk.chatFontFamily"
+        static let chatFontSize = "pidesk.chatFontSize"
     }
 
     private let defaults: UserDefaults
@@ -43,10 +55,17 @@ public final class SettingsStore {
         let path = defaults.string(forKey: Key.piPath)?.trimmingCharacters(in: .whitespaces)
         let appearance = defaults.string(forKey: Key.appearance).flatMap(AppPreferences.Appearance.init(rawValue:)) ?? .system
         let height = defaults.object(forKey: Key.terminalHeight) as? Double ?? AppPreferences.default.terminalHeight
+        let fonts = FontSettings(
+            uiFamily: defaults.string(forKey: Key.uiFontFamily),
+            uiSize: defaults.object(forKey: Key.uiFontSize) as? Double ?? FontSettings.default.uiSize,
+            chatFamily: defaults.string(forKey: Key.chatFontFamily),
+            chatSize: defaults.object(forKey: Key.chatFontSize) as? Double ?? FontSettings.default.chatSize
+        )
         return AppPreferences(
             piPathOverride: (path?.isEmpty ?? true) ? nil : path,
             appearance: appearance,
-            terminalHeight: height
+            terminalHeight: height,
+            fonts: fonts
         )
     }
 
@@ -58,6 +77,18 @@ public final class SettingsStore {
         }
         defaults.set(preferences.appearance.rawValue, forKey: Key.appearance)
         defaults.set(preferences.terminalHeight, forKey: Key.terminalHeight)
+
+        func saveFamily(_ family: String?, _ key: String) {
+            if let family, !family.isEmpty, family != FontSettings.systemFamilyLabel {
+                defaults.set(family, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        saveFamily(preferences.fonts.uiFamily, Key.uiFontFamily)
+        saveFamily(preferences.fonts.chatFamily, Key.chatFontFamily)
+        defaults.set(preferences.fonts.uiSize, forKey: Key.uiFontSize)
+        defaults.set(preferences.fonts.chatSize, forKey: Key.chatFontSize)
     }
 }
 

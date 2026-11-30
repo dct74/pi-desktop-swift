@@ -17,9 +17,9 @@ struct ThinkingView: View {
             Button(action: onToggle) {
                 HStack(spacing: 4) {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(AppFont.chat(8, weight: .semibold))
                     Text("Thinking")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(AppFont.chat(10.5, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
@@ -28,7 +28,7 @@ struct ThinkingView: View {
 
             if isExpanded {
                 Text(text)
-                    .font(.system(size: 11.5))
+                    .font(AppFont.chat(11.5))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -54,12 +54,12 @@ struct WorkflowCard: View {
             Button(action: onToggle) {
                 HStack(spacing: 6) {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(AppFont.chat(8, weight: .semibold))
                     Text(workflow.summary)
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .font(AppFont.mono(11, weight: .medium))
                     if workflow.isError {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 9))
+                            .font(AppFont.chat(9))
                             .foregroundStyle(.orange)
                     }
                     Spacer()
@@ -130,20 +130,20 @@ struct ToolCallRow: View {
             Button(action: onToggle) {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 7, weight: .semibold))
+                        .font(AppFont.chat(7, weight: .semibold))
                         .foregroundStyle(.tertiary)
                         .padding(.top, 3)
                     Text(call.name)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .font(AppFont.mono(10.5, weight: .medium))
                     Text(call.argumentPreview)
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(AppFont.mono(10.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .truncationMode(.tail)
                     Spacer(minLength: 4)
                     if call.isError {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 8))
+                            .font(AppFont.chat(8))
                             .foregroundStyle(.orange)
                     }
                 }
@@ -160,7 +160,7 @@ struct ToolCallRow: View {
                             onPreview(path)
                         } label: {
                             Label("Preview \((path as NSString).lastPathComponent)", systemImage: "doc.text.magnifyingglass")
-                                .font(.system(size: 10.5))
+                                .font(AppFont.chat(10.5))
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(Color.accentColor)

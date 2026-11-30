@@ -103,6 +103,13 @@ Scroll views use a themed scroller: the track is painted in the container's own
 background colour (so the strip blends in), the knob contrasts, and the scroller
 only appears while you are scrolling and fades out 0.9s after the last event.
 
+## Fonts
+
+Settings → Interface font / Conversation font let you pick a family (any installed
+family, or System) and a size. One size setting scales every hard-coded size in
+the app, so the chrome and the transcript stay proportional; conversation sizing
+also covers Markdown, code blocks and the AppKit-rendered paragraph views.
+
 ## Shortcuts
 
 | | |
