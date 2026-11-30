@@ -25,11 +25,37 @@ public struct ExtensionDialog: Identifiable, Sendable, Equatable {
     }
 }
 
+/// A persistent text block an extension pins above or below the composer.
+public struct ExtensionWidget: Identifiable, Sendable, Equatable {
+    public enum Placement: String, Sendable {
+        case aboveEditor
+        case belowEditor
+    }
+
+    public var id: String { key }
+    public let key: String
+    public let lines: [String]
+    public let placement: Placement
+
+    public init(key: String, lines: [String], placement: Placement = .aboveEditor) {
+        self.key = key
+        self.lines = lines
+        self.placement = placement
+    }
+
+    /// Chatty extensions can emit hundreds of lines; keep a sane ceiling.
+    public func capped(to limit: Int) -> ExtensionWidget {
+        guard lines.count > limit else { return self }
+        return ExtensionWidget(key: key, lines: Array(lines.prefix(limit)), placement: placement)
+    }
+}
+
 public enum ExtensionUIParser {
     public enum Outcome: Sendable, Equatable {
         case dialog(ExtensionDialog)
         case notify(message: String, level: String)
         case status(key: String, text: String)
+        case widget(ExtensionWidget)
         case title(String)
         case editorText(String)
         case unsupported(method: String)
@@ -70,6 +96,13 @@ public enum ExtensionUIParser {
             let key = (event["statusKey"] as? String) ?? "status"
             let text = (event["statusText"] as? String) ?? ""
             return (id, .status(key: key, text: text))
+        case "setWidget":
+            let key = (event["widgetKey"] as? String) ?? "widget"
+            let lines = ((event["widgetLines"] as? [Any]) ?? []).compactMap { $0 as? String }
+            let placement = ExtensionWidget.Placement(
+                rawValue: (event["widgetPlacement"] as? String) ?? "aboveEditor"
+            ) ?? .aboveEditor
+            return (id, .widget(ExtensionWidget(key: key, lines: lines, placement: placement)))
         case "setTitle":
             return (id, .title(title.isEmpty ? ((event["text"] as? String) ?? "") : title))
         case "set_editor_text", "setEditorText":

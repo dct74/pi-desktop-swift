@@ -44,6 +44,7 @@ final class AppStore: ObservableObject {
     }
 
     func resetPaging() {
+        widgets.removeAll()
         visibleRowCount = Self.pageSize
         expandedThinking.removeAll()
         expandedWorkflows.removeAll()
@@ -101,6 +102,9 @@ final class AppStore: ObservableObject {
     @Published var showSettings = false
     @Published var windowTitle = "Pi Desk"
     @Published var showTreeSheet = false
+    /// Persistent text blocks extensions pinned above/below the composer.
+    @Published private(set) var widgets: [ExtensionWidget] = []
+    static let widgetLineLimit = 40
     @Published var showForkSheet = false
     @Published var showTerminal = false
     @Published var terminalCommand = ""
@@ -329,6 +333,20 @@ final class AppStore: ObservableObject {
     }
 
     // MARK: - M5 actions
+
+    /// `setWidget` is fire-and-forget: same key replaces, no lines removes.
+    func applyWidget(_ widget: ExtensionWidget) {
+        guard !widget.lines.isEmpty else {
+            widgets.removeAll { $0.key == widget.key }
+            return
+        }
+        let capped = widget.capped(to: Self.widgetLineLimit)
+        if let index = widgets.firstIndex(where: { $0.key == widget.key }) {
+            widgets[index] = capped
+        } else {
+            widgets.append(capped)
+        }
+    }
 
     func answerExtensionDialog(value: String?, confirmed: Bool?) {
         guard let dialog = extensionDialog, let controller else { return }
@@ -759,6 +777,9 @@ final class AppStore: ObservableObject {
 
         case let .extensionEditorText(text):
             composerText = text
+
+        case let .extensionWidget(widget):
+            applyWidget(widget)
 
         case .agentFinished:
             isStreaming = false

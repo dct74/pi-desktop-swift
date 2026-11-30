@@ -84,6 +84,14 @@ scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
   shown as status, everything else is declined so extensions never hang).
 - `get_messages` returns the whole transcript; Pi Desk renders the last 200 rows for now.
 
+## Extension widgets
+
+`setWidget` text blocks are pinned above or below the composer, keyed per
+extension (a later request with the same key replaces it, no lines clears it).
+Blocks are capped at 40 stored lines and show 6 with a "show more" toggle, so a
+chatty extension cannot push the composer off screen. Used by extensions such as
+`pi-subagents` for run/fleet status.
+
 ## Attachments
 
 Files can be dragged onto the chat or picked with the paperclip button. Images

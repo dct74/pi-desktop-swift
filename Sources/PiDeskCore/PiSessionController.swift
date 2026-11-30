@@ -8,6 +8,7 @@ public enum PiSessionEvent: Sendable {
     case extensionNotify(message: String, level: String)
     case extensionTitle(String)
     case extensionEditorText(String)
+    case extensionWidget(ExtensionWidget)
     case textDelta(String)
     case thinkingDelta(String)
     case agentFinished
@@ -258,6 +259,8 @@ public final class PiSessionController {
             emit(.extensionTitle(title))
         case let .editorText(text):
             emit(.extensionEditorText(text))
+        case let .widget(widget):
+            emit(.extensionWidget(widget))
         case let .unsupported(method):
             respondExtensionUI(
                 requestId: parsed.id,

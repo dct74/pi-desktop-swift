@@ -68,8 +68,8 @@ struct ExtensionUITests {
 
     @Test("unknown methods are reported so the client can decline them")
     func unknownMethod() {
-        let event: JsonObject = ["id": "x", "method": "setWidget", "title": "widget"]
-        #expect(ExtensionUIParser.parse(event)?.outcome == .unsupported(method: "setWidget"))
+        let event: JsonObject = ["id": "x", "method": "setComponent", "title": "widget"]
+        #expect(ExtensionUIParser.parse(event)?.outcome == .unsupported(method: "setComponent"))
         #expect(ExtensionUIParser.parse(["method": "select"]) == nil)
     }
 }
@@ -122,5 +122,58 @@ struct FilePreviewTests {
 
         let preview = FilePreview.load(path: dir.path)
         #expect(preview.text.split(separator: "\n") == ["a.txt", "b.txt"])
+    }
+}
+
+@Suite("extension widgets")
+struct ExtensionWidgetTests {
+    @Test("setWidget carries key, lines and placement")
+    func parsesWidget() {
+        let event: JsonObject = [
+            "id": "w1",
+            "method": "setWidget",
+            "widgetKey": "pi-subagents",
+            "widgetLines": ["--- Fleet ---", "run-0 running"],
+            "widgetPlacement": "belowEditor",
+        ]
+        #expect(
+            ExtensionUIParser.parse(event)?.outcome
+                == .widget(ExtensionWidget(key: "pi-subagents", lines: ["--- Fleet ---", "run-0 running"], placement: .belowEditor))
+        )
+    }
+
+    @Test("missing placement defaults to above the editor")
+    func defaultsPlacement() {
+        let event: JsonObject = ["id": "w2", "method": "setWidget", "widgetKey": "k", "widgetLines": ["x"]]
+        guard case let .widget(widget)? = ExtensionUIParser.parse(event)?.outcome else {
+            Issue.record("expected a widget")
+            return
+        }
+        #expect(widget.placement == .aboveEditor)
+    }
+
+    @Test("empty lines mean clear")
+    func clearingWidget() {
+        let event: JsonObject = ["id": "w3", "method": "setWidget", "widgetKey": "k", "widgetLines": []]
+        guard case let .widget(widget)? = ExtensionUIParser.parse(event)?.outcome else {
+            Issue.record("expected a widget")
+            return
+        }
+        #expect(widget.lines.isEmpty)
+    }
+
+    @Test("non-string lines are dropped and the block is capped")
+    func capsAndFilters() {
+        let many = (0..<100).map { "line \($0)" } + [NSNumber(value: 42)] as [Any]
+        let event: JsonObject = ["id": "w4", "method": "setWidget", "widgetKey": "k", "widgetLines": many]
+        guard case let .widget(widget)? = ExtensionUIParser.parse(event)?.outcome else {
+            Issue.record("expected a widget")
+            return
+        }
+        #expect(widget.lines.count == 100)
+        let capped = widget.capped(to: 40)
+        #expect(capped.lines.count == 40)
+        #expect(capped.lines.first == "line 0")
+        #expect(capped.key == "k")
     }
 }

@@ -151,8 +151,10 @@ private struct ChatPane: View {
     var body: some View {
         VStack(spacing: 0) {
             MessageList(store: store)
+            WidgetStack(store: store, placement: .aboveEditor)
             Divider()
             Composer(store: store)
+            WidgetStack(store: store, placement: .belowEditor)
             if store.showTerminal {
                 Divider()
                 TerminalDock(store: store)
@@ -861,4 +863,76 @@ struct AttachmentChips: View {
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.08)))
     }
+}
+
+// MARK: - Extension widgets
+
+/// Extension-pinned text blocks (`setWidget`), collapsed past a few lines so a
+/// chatty extension cannot push the composer off screen.
+struct WidgetStack: View {
+    @ObservedObject var store: AppStore
+    let placement: ExtensionWidget.Placement
+
+    private static let visibleLineLimit = 6
+
+    private var entries: [ExtensionWidget] {
+        store.widgets.filter { $0.placement == placement }
+    }
+
+    var body: some View {
+        if !entries.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(entries) { widget in
+                    WidgetBlock(widget: widget, limit: Self.visibleLineLimit)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .underPageBackgroundColor))
+            .overlay(alignment: placement == .aboveEditor ? .top : .bottom) {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: 1)
+            }
+        }
+    }
+}
+
+private struct WidgetBlock: View {
+    let widget: ExtensionWidget
+    let limit: Int
+    @StateObject private var expander = WidgetExpansion()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(displayedLines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(AppFont.terminalMono(10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if widget.lines.count > limit {
+                Button(expander.expanded ? "Show less" : "Show \(widget.lines.count - limit) more lines") {
+                    expander.expanded.toggle()
+                }
+                .buttonStyle(.plain)
+                .font(AppFont.ui(9.5))
+                .foregroundStyle(Color.accentColor)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Extension widget \(widget.key)")
+    }
+
+    private var displayedLines: [String] {
+        expander.expanded ? widget.lines : Array(widget.lines.prefix(limit))
+    }
+}
+
+/// Per-widget expansion state (no @State available with the CLT toolchain).
+final class WidgetExpansion: ObservableObject {
+    @Published var expanded = false
 }
