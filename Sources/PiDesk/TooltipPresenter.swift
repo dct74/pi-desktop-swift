@@ -74,9 +74,8 @@ final class TooltipPresenter {
         // afar or slid over from the neighbouring icon.
         _ = anchor
         let pointer = NSEvent.mouseLocation
-        // 52pt clears a toolbar button (52pt tall) so the tip sits under the icon
-        // instead of on top of it, while staying close for small controls.
-        var origin = NSPoint(x: pointer.x - size.width / 2, y: pointer.y - size.height - 52)
+        // 20pt keeps the tip close to the cursor while staying below the icon glyph.
+        var origin = NSPoint(x: pointer.x - size.width / 2, y: pointer.y - size.height - 20)
         if let screen = NSScreen.main {
             let visible = screen.visibleFrame
             origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - size.width - 4)
