@@ -108,6 +108,21 @@ everything else is queued as an `@path` reference that pi reads with its own
 tools. Queued items show as chips above the composer and can be removed before
 sending.
 
+## Usage bar
+
+A slim line under the composer carries the same figures as the TUI footer, from
+`get_session_stats`: `↑input ↓output · CH hit-rate · context%/window (auto)`. The
+context figure turns amber above 70% and red above 90%. On the right: session spend
+and the DeepSeek account balance.
+
+Spend is computed in yuan with DeepSeek's official price table (peak hours are
+Beijing Mon–Fri 09:00–12:00 and 14:00–18:00, off-peak is half price), the same way
+the `pi-open-tui` extension does it, so the number matches the TUI. For other models
+pi's own `cost` estimate is shown in dollars. The balance comes from
+`GET /user/balance` with the key from `DEEPSEEK_API_KEY` or `auth.json`, cached for a
+minute and refreshed on the same rhythm as the extension; without a key the figure
+is simply absent.
+
 ## Slash commands
 
 Typing `/` at the start of the composer opens a palette: app actions (`/model`,

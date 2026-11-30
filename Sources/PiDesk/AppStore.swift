@@ -144,6 +144,13 @@ final class AppStore: ObservableObject {
     @Published private(set) var slashDismissedFor: String?
     /// Extension commands, prompt templates and skills reported by pi.
     @Published private(set) var remoteCommands: [SlashCommand] = []
+    /// Tokens, context and cost of the open session.
+    @Published private(set) var stats: SessionStats?
+    /// DeepSeek account balance, refreshed on a timer like the TUI extension does.
+    @Published private(set) var balance: DeepSeekBalance?
+    private var balanceFetchedAt: Date?
+    private var balanceTask: Task<Void, Never>?
+    private var usageTimer: Timer?
 
     private var controller: PiSessionController?
     private let sessionStore = SessionStore()
@@ -166,6 +173,10 @@ final class AppStore: ObservableObject {
     /// joins the child process, so it must not run on the main thread — otherwise the
     /// app hangs between the quit request and the process actually exiting.
     func shutdown() {
+        usageTimer?.invalidate()
+        usageTimer = nil
+        balanceTask?.cancel()
+        balanceTask = nil
         let controller = self.controller
         self.controller = nil
         guard let controller else { return }
@@ -799,6 +810,102 @@ final class AppStore: ObservableObject {
         exit(0)
     }
 
+    // MARK: - Usage bar
+
+    var showsUsageBar: Bool { stats != nil }
+
+    /// Session spend in yuan for DeepSeek models (official CNY pricing), otherwise
+    /// pi's own USD estimate.
+    var sessionCostText: String? {
+        guard let stats else { return nil }
+        if DeepSeekPricing.meters(currentModelId) {
+            let yuan = DeepSeekPricing.sessionCostCNY(
+                input: stats.input,
+                cacheRead: stats.cacheRead,
+                output: stats.output,
+                modelId: currentModelId
+            )
+            return DeepSeekAccount.formatCost(yuan)
+        }
+        return stats.cost > 0 ? String(format: "$%.3f", stats.cost) : nil
+    }
+
+    var contextText: String? {
+        guard let stats, stats.contextWindow > 0 else { return nil }
+        let auto = autoCompaction ? " (auto)" : ""
+        let window = Self.formatTokens(stats.contextWindow)
+        guard let percent = stats.contextPercent else { return "?/\(window)\(auto)" }
+        return String(format: "%.1f%%", percent) + "/\(window)\(auto)"
+    }
+
+    /// Amber above 70%, red above 90% — the same thresholds as the TUI footer.
+    var contextPercentValue: Double? { stats?.contextPercent }
+
+    var cacheHitText: String? {
+        guard let rate = stats?.cacheHitRate else { return nil }
+        return String(format: "CH %.1f%%", rate * 100)
+    }
+
+    var usageTooltip: String {
+        guard let stats else { return "" }
+        var lines: [String] = []
+        lines.append("Input \(Self.formatTokens(stats.promptTokens)) (\(Self.formatTokens(stats.cacheRead)) cached, \(Self.formatTokens(stats.cacheWrite)) written)")
+        lines.append("Output \(Self.formatTokens(stats.output)) · context \(Self.formatTokens(stats.contextTokens))")
+        if let cost = sessionCostText {
+            let mode = DeepSeekPricing.isPeakHour() ? "peak" : "off-peak"
+            lines.append(DeepSeekPricing.meters(currentModelId)
+                ? "Session \(cost) at \(mode) DeepSeek prices"
+                : "Session \(cost)")
+        }
+        if let balance {
+            lines.append("Balance \(DeepSeekAccount.format(balance)) (topped up \(String(format: "%.2f", balance.toppedUp)), granted \(String(format: "%.2f", balance.granted)))")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func formatTokens(_ count: Int) -> String {
+        switch count {
+        case ..<1_000: return "\(count)"
+        case ..<10_000: return String(format: "%.1fk", Double(count) / 1_000)
+        case ..<1_000_000: return "\(count / 1_000)k"
+        default: return String(format: "%.1fM", Double(count) / 1_000_000)
+        }
+    }
+
+    /// Pulls tokens/context from pi and, at most once a minute, the account balance.
+    func refreshUsage(forceBalance: Bool = false) {
+        guard let controller else { return }
+        Task {
+            if let fresh = try? await controller.stats() {
+                stats = fresh
+            }
+        }
+        refreshBalance(force: forceBalance)
+    }
+
+    func refreshBalance(force: Bool = false) {
+        if !force, let at = balanceFetchedAt, Date().timeIntervalSince(at) < 60 { return }
+        guard DeepSeekAccount.apiKey() != nil else { return }
+        guard balanceTask == nil else { return }
+        balanceFetchedAt = Date()
+        balanceTask = Task { [weak self] in
+            let fetched = await DeepSeekAccount.fetchBalance()
+            await MainActor.run {
+                guard let self else { return }
+                if let fetched { self.balance = fetched }
+                self.balanceTask = nil
+            }
+        }
+    }
+
+    private func startUsageTimer() {
+        usageTimer?.invalidate()
+        // The TUI extension refreshes the balance every minute; keep the same rhythm.
+        usageTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshUsage() }
+        }
+    }
+
     var modelsByProvider: [(provider: String, models: [ModelOption])] {
         Dictionary(grouping: models, by: \.provider)
             .map { (provider: $0.key, models: $0.value.sorted { $0.name < $1.name }) }
@@ -906,6 +1013,7 @@ final class AppStore: ObservableObject {
                 composerText = result.text
                 await reloadMessages()
                 await refreshState()
+                refreshUsage()
                 refreshSessions()
                 status = "Forked — the original prompt is back in the composer"
             } catch {
@@ -972,6 +1080,9 @@ final class AppStore: ObservableObject {
         do {
             thinkingLevels = try await controller.thinkingLevels()
             remoteCommands = (try? await controller.commands()) ?? []
+            if let fresh = try? await controller.stats() { stats = fresh }
+            startUsageTimer()
+            refreshBalance()
         } catch {
             // Levels are cosmetic; keep whatever we had.
         }

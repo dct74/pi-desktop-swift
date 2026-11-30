@@ -77,6 +77,10 @@ public final class PiSessionController {
         try await requireClient().request("get_state")
     }
 
+    public func stats() async throws -> SessionStats {
+        ProtocolParsers.sessionStats(from: try await requireClient().request("get_session_stats"))
+    }
+
     public func messages() async throws -> [ChatMessage] {
         let data = try await requireClient().request("get_messages")
         let raw = (data["messages"] as? [JsonObject]) ?? []

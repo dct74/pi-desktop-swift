@@ -135,6 +135,9 @@ private struct ChatPane: View {
             }
             Composer(store: store)
             WidgetStack(store: store, placement: .belowEditor)
+            if store.showsUsageBar {
+                UsageBar(store: store)
+            }
             if store.showTerminal {
                 Divider()
                 TerminalDock(store: store)
@@ -443,6 +446,55 @@ private struct SlashRow: View {
         }
         .buttonStyle(.plain)
         .id(entry.id)
+    }
+}
+
+/// Token, cache, context and spend figures — the Pi Desk equivalent of the TUI
+/// footer's stats line.
+private struct UsageBar: View {
+    @ObservedObject var store: AppStore
+
+    private var left: String {
+        var parts: [String] = []
+        if let stats = store.stats {
+            // Same as the TUI footer: zero counters are left out.
+            if stats.input > 0 { parts.append("↑\(AppStore.formatTokens(stats.input))") }
+            if stats.output > 0 { parts.append("↓\(AppStore.formatTokens(stats.output))") }
+        }
+        if let cache = store.cacheHitText { parts.append(cache) }
+        if let context = store.contextText { parts.append(context) }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(left)
+                .foregroundStyle(contextColor)
+            Spacer(minLength: 8)
+            if let cost = store.sessionCostText {
+                Text(cost)
+                    .foregroundStyle(.orange)
+            }
+            if let balance = store.balance {
+                Text("|")
+                    .foregroundStyle(.tertiary)
+                Text(DeepSeekAccount.format(balance))
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
+        .font(AppFont.ui(10))
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
+        .tip(store.usageTooltip)
+    }
+
+    private var contextColor: Color {
+        switch store.contextPercentValue ?? 0 {
+        case 90...: return .red
+        case 70...: return .orange
+        default: return .secondary
+        }
     }
 }
 

@@ -61,6 +61,28 @@ public enum StreamingBehavior: String, Sendable {
 
 /// Pure translations from RPC payloads to UI models — kept here so they are
 /// unit tested without a running pi.
+/// Token/cost accounting for the current session, from `get_session_stats`.
+public struct SessionStats: Equatable, Sendable {
+    public let input: Int
+    public let output: Int
+    public let cacheRead: Int
+    public let cacheWrite: Int
+    /// pi's own USD estimate; only used for non-DeepSeek models.
+    public let cost: Double
+    public let contextTokens: Int
+    public let contextWindow: Int
+    /// nil after a compaction, until the next response.
+    public let contextPercent: Double?
+
+    public var promptTokens: Int { input + cacheRead + cacheWrite }
+
+    /// Cache hit rate over everything this session sent as input.
+    public var cacheHitRate: Double? {
+        guard promptTokens > 0, cacheRead > 0 else { return nil }
+        return Double(cacheRead) / Double(promptTokens)
+    }
+}
+
 public enum ProtocolParsers {
     public static func models(from data: JsonObject) -> [ModelOption] {
         let raw = (data["models"] as? [JsonObject]) ?? []
@@ -75,6 +97,26 @@ public enum ProtocolParsers {
             )
         }
         .sorted { ($0.provider, $0.name) < ($1.provider, $1.name) }
+    }
+
+    public static func sessionStats(from data: JsonObject) -> SessionStats {
+        let tokens = (data["tokens"] as? JsonObject) ?? [:]
+        let usage = (data["contextUsage"] as? JsonObject) ?? [:]
+        func int(_ object: JsonObject, _ key: String) -> Int {
+            if let value = object[key] as? Int { return value }
+            if let value = object[key] as? Double { return Int(value) }
+            return 0
+        }
+        return SessionStats(
+            input: int(tokens, "input"),
+            output: int(tokens, "output"),
+            cacheRead: int(tokens, "cacheRead"),
+            cacheWrite: int(tokens, "cacheWrite"),
+            cost: (data["cost"] as? Double) ?? 0,
+            contextTokens: int(usage, "tokens"),
+            contextWindow: int(usage, "contextWindow"),
+            contextPercent: (usage["percent"] as? Double)
+        )
     }
 
     public static func thinkingLevels(from data: JsonObject) -> [String] {

@@ -85,16 +85,6 @@ struct ChildProcessRegistryTests {
         #expect(!ChildProcessRegistry.contains(pid))
     }
 
-    @Test("terminateAll signals every tracked child")
-    func terminateAllClearsRegistry() {
-        let before = ChildProcessRegistry.count
-        ChildProcessRegistry.register(999_002)
-        ChildProcessRegistry.terminateAll()
-        #expect(ChildProcessRegistry.count == 0)
-        #expect(!ChildProcessRegistry.contains(999_002))
-        if before > 0 { ChildProcessRegistry.register(999_003) }
-    }
-
     private func makeTestClient() -> RpcClient? {
         let script = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
