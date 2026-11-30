@@ -76,7 +76,7 @@ enum ScrollStyler {
         }()
         vertical.trackColor = background
         vertical.knobColor = knob
-        vertical.applyAutoHide()
+        vertical.attach(to: scrollView)
 
         if scrollView.hasHorizontalScroller {
             let horizontal = scrollView.horizontalScroller as? ThemedScroller ?? {
@@ -86,7 +86,7 @@ enum ScrollStyler {
             }()
             horizontal.trackColor = background
             horizontal.knobColor = knob
-            horizontal.applyAutoHide()
+            horizontal.attach(to: scrollView)
         }
     }
 }
@@ -115,20 +115,24 @@ final class ThemedScroller: NSScroller {
     }
 
     private var observing = false
+    private weak var owner: NSScrollView?
 
-    func applyAutoHide() {
+    /// Scoped to one scroll view: observing with `object: nil` made scrolling the
+    /// sidebar reveal the transcript's scroller as well.
+    func attach(to scrollView: NSScrollView) {
+        owner = scrollView
         guard !observing else { return }
         observing = true
-        for name in [
-            NSScrollView.didLiveScrollNotification,
-            NSScrollView.didEndLiveScrollNotification,
-            NSView.boundsDidChangeNotification,
+        for (name, object) in [
+            (NSScrollView.didLiveScrollNotification, scrollView as Any),
+            (NSScrollView.didEndLiveScrollNotification, scrollView as Any),
+            (NSView.boundsDidChangeNotification, scrollView.contentView as Any),
         ] {
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(handleScrollActivity),
                 name: name,
-                object: nil
+                object: object
             )
         }
     }
@@ -185,9 +189,12 @@ final class ThemedScroller: NSScroller {
         guard knobAlpha > 0.01 else { return }
         let knobRect = rect(for: .knob)
         guard knobRect.width > 0, knobRect.height > 0 else { return }
+        // ~1/3 narrower than the system knob: the track still reserves the full
+        // scroller width, but it is painted in the container colour so only the
+        // slim knob reads as a scrollbar.
         let inset = knobRect.width > knobRect.height
-            ? knobRect.insetBy(dx: 3, dy: 1)
-            : knobRect.insetBy(dx: 1, dy: 3)
+            ? knobRect.insetBy(dx: 5, dy: 1)
+            : knobRect.insetBy(dx: 1, dy: 5)
         let radius = min(inset.width, inset.height) / 2
         let path = NSBezierPath(roundedRect: inset, xRadius: radius, yRadius: radius)
         knobColor.withAlphaComponent(knobAlpha).setFill()
