@@ -160,6 +160,17 @@ private struct ChatPane: View {
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .overlay {
+            if store.isDropTargeted {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $store.isDropTargeted) { providers in
+            AttachmentDropHandler.handle(providers, store: store)
+        }
     }
 }
 
@@ -333,6 +344,14 @@ private struct Composer: View {
                 }
 
             HStack(spacing: 8) {
+                Button {
+                    store.pickAttachments()
+                } label: {
+                    Image(systemName: "paperclip")
+                }
+                .buttonStyle(.borderless)
+                .help("Attach files")
+
                 if store.isStreaming {
                     Button("Stop") { store.abort() }
                         .buttonStyle(.bordered)
@@ -347,6 +366,10 @@ private struct Composer: View {
             }
             }
             .padding(10)
+
+            if !store.pendingImages.isEmpty || !store.pendingFiles.isEmpty {
+                AttachmentChips(store: store)
+            }
 
             HStack(spacing: 10) {
                 ModelMenu(store: store)
@@ -746,5 +769,95 @@ struct SessionContextMenu: View {
         Button("Delete session…") {
             store.confirmDelete(session)
         }
+    }
+}
+
+// MARK: - Attachments
+
+/// Loads dropped file URLs from the drop providers.
+enum AttachmentDropHandler {
+    static func handle(_ providers: [NSItemProvider], store: AppStore) -> Bool {
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        let lock = NSLock()
+
+        for provider in providers where provider.canLoadObject(ofClass: URL.self) {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                defer { group.leave() }
+                guard let url else { return }
+                lock.lock()
+                urls.append(url)
+                lock.unlock()
+            }
+        }
+
+        guard providers.contains(where: { $0.canLoadObject(ofClass: URL.self) }) else { return false }
+
+        group.notify(queue: .main) {
+            let ordered = urls.sorted { $0.path < $1.path }
+            MainActor.assumeIsolated {
+                store.addAttachments(urls: ordered)
+            }
+        }
+        return true
+    }
+}
+
+struct AttachmentChips: View {
+    @ObservedObject var store: AppStore
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(store.pendingImages) { image in
+                    chip(name: image.name, detail: "\(image.byteCount / 1024) KB", id: image.id, preview: image.previewData)
+                }
+                ForEach(store.pendingFiles) { file in
+                    chip(name: file.name, detail: nil, id: file.id, preview: nil)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func chip(name: String, detail: String?, id: String, preview: Data?) -> some View {
+        HStack(spacing: 5) {
+            if let preview, let image = NSImage(data: preview) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            } else {
+                Image(systemName: "doc.text")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name)
+                    .font(.system(size: 10.5))
+                    .lineLimit(1)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Button {
+                store.removeAttachment(id: id)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(name)")
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.08)))
     }
 }

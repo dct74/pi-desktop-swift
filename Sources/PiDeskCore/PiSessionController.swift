@@ -100,9 +100,13 @@ public final class PiSessionController {
         emit(.sessionChanged)
     }
 
-    public func sendPrompt(_ text: String) async throws {
+    public func sendPrompt(_ text: String, images: [PromptImage] = []) async throws {
         streamingText = ""
-        _ = try await requireClient().request("prompt", ["message": text], timeout: 120)
+        var payload: JsonObject = ["message": text]
+        if !images.isEmpty {
+            payload["images"] = images.map(\.payload)
+        }
+        _ = try await requireClient().request("prompt", payload, timeout: 120)
     }
 
     public func abort() async throws {
@@ -134,12 +138,16 @@ public final class PiSessionController {
     }
 
     /// While a run is active pi requires an explicit streaming behaviour.
-    public func sendPromptWhileStreaming(_ text: String, behavior: StreamingBehavior) async throws {
-        _ = try await requireClient().request(
-            "prompt",
-            ["message": text, "streamingBehavior": behavior.rawValue],
-            timeout: 30
-        )
+    public func sendPromptWhileStreaming(
+        _ text: String,
+        behavior: StreamingBehavior,
+        images: [PromptImage] = []
+    ) async throws {
+        var payload: JsonObject = ["message": text, "streamingBehavior": behavior.rawValue]
+        if !images.isEmpty {
+            payload["images"] = images.map(\.payload)
+        }
+        _ = try await requireClient().request("prompt", payload, timeout: 30)
     }
 
     // MARK: - Session structure

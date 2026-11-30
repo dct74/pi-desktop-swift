@@ -91,6 +91,9 @@ final class AppStore: ObservableObject {
     @Published private(set) var forkOptions: [ForkOption] = []
     @Published private(set) var autoCompaction = true
     @Published var sendAsSteer = false
+    @Published private(set) var pendingImages: [PromptImage] = []
+    @Published private(set) var pendingFiles: [PromptFileRef] = []
+    @Published var isDropTargeted = false
 
     // M4: settings, updates, terminal
     @Published private(set) var updateInfo: PiUpdateInfo?
@@ -237,27 +240,80 @@ final class AppStore: ObservableObject {
 
     func send() {
         let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let controller, !isStreaming else { return }
+        guard let controller else { return }
+        let hasContent = !text.isEmpty || !pendingFiles.isEmpty || !pendingImages.isEmpty
+        guard hasContent else { return }
+        // pi only accepts images when a run starts; queueing is text-only.
+        if isStreaming && !pendingImages.isEmpty {
+            status = "Images cannot be queued while pi is running — send them when it finishes"
+            return
+        }
+
+        let images = pendingImages
+        let files = pendingFiles
+        let composed = AttachmentLoader.composePrompt(text: text, files: files)
         composerText = ""
+        pendingImages = []
+        pendingFiles = []
         let wasStreaming = isStreaming
         if !wasStreaming { isStreaming = true }
         streamingText = ""
-        messages.append(ChatMessage(id: "local-\(UUID().uuidString)", role: .user, text: text))
+        messages.append(ChatMessage(id: "local-\(UUID().uuidString)", role: .user, text: composed))
 
         let steer = sendAsSteer
         Task {
             do {
-                if isStreaming {
-                    try await controller.sendPromptWhileStreaming(text, behavior: steer ? .steer : .followUp)
+                if wasStreaming {
+                    try await controller.sendPromptWhileStreaming(composed, behavior: steer ? .steer : .followUp)
                     status = steer ? "Queued (steer) — delivered after the current tool calls" : "Queued (follow-up)"
                 } else {
-                    try await controller.sendPrompt(text)
+                    try await controller.sendPrompt(composed, images: images)
                 }
             } catch {
                 isStreaming = false
                 status = error.localizedDescription
             }
         }
+    }
+
+    // MARK: - Attachments
+
+    func addAttachments(urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        var rejections: [String] = []
+        for outcome in AttachmentLoader.load(urls: urls) {
+            switch outcome {
+            case let .image(image):
+                pendingImages.append(image)
+            case let .file(file):
+                if !pendingFiles.contains(where: { $0.path == file.path }) {
+                    pendingFiles.append(file)
+                }
+            case let .rejected(reason):
+                rejections.append(reason)
+            }
+        }
+        if !rejections.isEmpty {
+            status = rejections.joined(separator: " · ")
+        } else {
+            let total = pendingImages.count + pendingFiles.count
+            status = total == 0 ? status : "\(total) attachment\(total == 1 ? "" : "s") ready"
+        }
+    }
+
+    func pickAttachments() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.message = "Attach files to the prompt"
+        guard panel.runModal() == .OK else { return }
+        addAttachments(urls: panel.urls)
+    }
+
+    func removeAttachment(id: String) {
+        pendingImages.removeAll { $0.id == id }
+        pendingFiles.removeAll { $0.id == id }
     }
 
     func abort() {

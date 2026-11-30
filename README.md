@@ -84,6 +84,14 @@ scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
   shown as status, everything else is declined so extensions never hang).
 - `get_messages` returns the whole transcript; Pi Desk renders the last 200 rows for now.
 
+## Attachments
+
+Files can be dragged onto the chat or picked with the paperclip button. Images
+(png/jpeg/webp/gif, up to 10 MB) are sent as base64 `ImageContent` in `prompt`;
+everything else is queued as an `@path` reference that pi reads with its own
+tools. Queued items show as chips above the composer and can be removed before
+sending.
+
 ## Sidebar
 
 Session rows have a right-click menu: open, rename (stored as a `session_info`
