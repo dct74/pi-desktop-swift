@@ -101,6 +101,7 @@ struct InlineMarkdownText: View {
             Text(MarkdownText.attributed(markdown))
                 .textSelection(.enabled)
                 .font(AppFont.chat(size, weight: weight))
+                .lineSpacing(AppFont.chatLineSpacing(size))
                 .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,9 +152,12 @@ struct LinkTextView: NSViewRepresentable {
         // AppKit side of the link paragraphs: honour the chat font settings too.
         let font = AppFont.nsChatFont(size: size, weight: weight.nsWeight)
         let full = NSRange(location: 0, length: mutable.length)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = AppFont.chatLineSpacing(size)
         mutable.addAttributes([
             .font: font,
             .foregroundColor: NSColor(color),
+            .paragraphStyle: paragraph,
         ], range: full)
 
         mutable.enumerateAttribute(.link, in: full, options: []) { value, range, _ in

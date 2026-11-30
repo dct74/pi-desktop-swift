@@ -288,7 +288,8 @@ private struct MessageRow: View {
                 } else {
                     Text(message.text)
                         .textSelection(.enabled)
-                        .font(AppFont.ui(12.5))
+                        .font(AppFont.chat(12.5))
+                        .lineSpacing(AppFont.chatLineSpacing(12.5))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

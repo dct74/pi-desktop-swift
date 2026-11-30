@@ -43,6 +43,11 @@ enum AppFont {
         return .custom(family, size: size).weight(weight)
     }
 
+    /// Extra leading for transcript paragraphs; scales with the conversation size.
+    static func chatLineSpacing(_ size: CGFloat) -> CGFloat {
+        max(1, size * current.chatScale * 0.32)
+    }
+
     /// Monospaced/code family used for AttributedString rendering (AppKit side).
     static func nsChatFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
         let scaled = size * current.chatScale

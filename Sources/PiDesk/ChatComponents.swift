@@ -29,6 +29,7 @@ struct ThinkingView: View {
             if isExpanded {
                 Text(text)
                     .font(AppFont.chat(11.5))
+                    .lineSpacing(AppFont.chatLineSpacing(11.5))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
