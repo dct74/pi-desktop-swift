@@ -31,6 +31,7 @@ struct TerminalDock: View {
                 Button("Clear") { store.clearTerminal() }
                     .buttonStyle(.plain)
                     .font(AppFont.ui(10.5))
+                    .help("Clear terminal output")
                 Button {
                     store.showTerminal = false
                 } label: {
@@ -39,6 +40,7 @@ struct TerminalDock: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close terminal")
+                .help("Close terminal")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

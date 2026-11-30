@@ -4,6 +4,10 @@ import SwiftUI
 @MainActor
 enum PiDeskMain {
     static func run() {
+        // AppKit waits 1s before showing a tooltip by default; this makes the
+        // .help() tips appear almost immediately.
+        UserDefaults.standard.set(150, forKey: "NSInitialToolTipDelay")
+
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
 

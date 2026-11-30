@@ -99,6 +99,7 @@ private struct SessionSidebar: View {
                 } label: {
                     Label("New session", systemImage: "square.and.pencil")
                 }
+                .help("New session (⌘N)")
             }
             ToolbarItem {
                 Button {
@@ -106,6 +107,7 @@ private struct SessionSidebar: View {
                 } label: {
                     Label("Terminal", systemImage: "terminal")
                 }
+                .help("Toggle terminal (⌘J)")
             }
             ToolbarItem {
                 Button {
@@ -113,6 +115,7 @@ private struct SessionSidebar: View {
                 } label: {
                     Label("Reload sessions", systemImage: "arrow.clockwise")
                 }
+                .help("Reload session list (⌘R)")
             }
             ToolbarItem {
                 Button {
@@ -120,6 +123,7 @@ private struct SessionSidebar: View {
                 } label: {
                     Label("Packages", systemImage: "shippingbox")
                 }
+                .help("Packages (⇧⌘P)")
             }
             ToolbarItem {
                 Button {
@@ -127,6 +131,7 @@ private struct SessionSidebar: View {
                 } label: {
                     Label("Settings", systemImage: "gearshape")
                 }
+                .help("Settings (⌘,)")
             }
         }
     }
@@ -399,6 +404,7 @@ private struct Composer: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.orange)
+                    .help("Clear queued messages")
                 }
                 Spacer()
                 if !store.statusLine().isEmpty {
@@ -480,6 +486,7 @@ private struct ModelMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+        .help("Model — current: \(store.currentModelId.isEmpty ? "unknown" : store.currentModelId)")
     }
 }
 
@@ -505,6 +512,7 @@ private struct ThinkingMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+        .help("Thinking level — compact, compress, clone, fork, session tree")
     }
 }
 
