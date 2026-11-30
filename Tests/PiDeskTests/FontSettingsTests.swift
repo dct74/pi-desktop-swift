@@ -62,3 +62,31 @@ struct FontSettingsTests {
         #expect(loaded.uiSize == 13)
     }
 }
+
+@Suite("window layout persistence")
+struct SidebarWidthTests {
+    private func makeDefaults() -> UserDefaults {
+        let suite = "pidesk.layout.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }
+
+    @Test("sidebar width round-trips and is clamped to the allowed range")
+    func widthRoundTrip() {
+        let defaults = makeDefaults()
+        let store = SettingsStore(defaults: defaults)
+        #expect(store.load().sidebarWidth == AppPreferences.defaultSidebarWidth)
+
+        var prefs = AppPreferences.default
+        prefs.sidebarWidth = 460
+        store.save(prefs)
+        #expect(SettingsStore(defaults: defaults).load().sidebarWidth == 460)
+
+        // Out-of-range values are clamped at construction time.
+        let tooWide = AppPreferences(piPathOverride: nil, appearance: .system, terminalHeight: 220, sidebarWidth: 5000)
+        #expect(tooWide.sidebarWidth == AppPreferences.sidebarWidthRange.upperBound)
+        let tooNarrow = AppPreferences(piPathOverride: nil, appearance: .system, terminalHeight: 220, sidebarWidth: 10)
+        #expect(tooNarrow.sidebarWidth == AppPreferences.sidebarWidthRange.lowerBound)
+    }
+}

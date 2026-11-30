@@ -7,7 +7,11 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             SessionSidebar(store: store)
-                .navigationSplitViewColumnWidth(min: 260, ideal: 380, max: 560)
+                .navigationSplitViewColumnWidth(
+                    min: AppPreferences.sidebarWidthRange.lowerBound,
+                    ideal: store.preferences.sidebarWidth,
+                    max: AppPreferences.sidebarWidthRange.upperBound
+                )
         } detail: {
             switch store.phase {
             case let .failed(message):

@@ -28,6 +28,12 @@ enum PiDeskMain {
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
 
+        // Persist the column width the user drags; restoring it happens through the
+        // saved preference at construction time.
+        SplitViewLayout.observeDivider(in: window) { width in
+            Task { @MainActor in store.noteSidebarWidth(width) }
+        }
+
         // SwiftUI must not drive the window size: with a sizing option set, the
         // hosting controller resizes the window to its ideal content size on
         // every layout pass, which throws away the restored frame.
@@ -149,6 +155,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.onReady = onReady
         self.onShutdown = onShutdown
     }
+
+    // Let Pi Desk own the layout: without this, AppKit restores the previous
+    // column width and ignores the value from the preferences.
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { false }
+
+    func applicationShouldSaveSecureApplicationState(_ app: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
         // Stop the pi child too, otherwise it lingers and keeps the session lock.

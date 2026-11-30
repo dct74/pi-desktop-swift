@@ -130,6 +130,14 @@ final class AppStore: ObservableObject {
     private var controller: PiSessionController?
     private let sessionStore = SessionStore()
     let settingsStore = SettingsStore()
+
+    init() {
+        // Load synchronously: the first layout already needs the saved column width
+        // and fonts, and bootstrap() runs after the window exists.
+        let loaded = settingsStore.load()
+        preferences = loaded
+        AppFont.current = loaded.fonts
+    }
     @Published private(set) var availableFontFamilies: [String] = []
     @Published private(set) var preferences = AppPreferences.default
     private var currentSessionPath: URL?
@@ -396,6 +404,28 @@ final class AppStore: ObservableObject {
     func abort() {
         guard let controller else { return }
         Task { try? await controller.abort() }
+    }
+
+    // MARK: - Window layout
+
+    private static var sidebarWidthDebounce: DispatchWorkItem?
+
+    /// Records the session column width once the divider has been resting for a
+    /// moment, so a drag does not rewrite preferences on every frame.
+    func noteSidebarWidth(_ width: Double) {
+        guard width >= AppPreferences.sidebarWidthRange.lowerBound,
+              width <= AppPreferences.sidebarWidthRange.upperBound
+        else { return }
+        Self.sidebarWidthDebounce?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            guard abs(self.preferences.sidebarWidth - width) > 1 else { return }
+            var next = self.preferences
+            next.sidebarWidth = width
+            self.savePreferences(next)
+        }
+        Self.sidebarWidthDebounce = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
     func loadFontFamiliesIfNeeded() {

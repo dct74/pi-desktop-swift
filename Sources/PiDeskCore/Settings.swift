@@ -11,24 +11,32 @@ public struct AppPreferences: Equatable, Sendable {
     public var appearance: Appearance
     public var terminalHeight: Double
     public var fonts: FontSettings
+    /// Width of the session column, persisted so a dragged divider survives a restart.
+    public var sidebarWidth: Double
+
+    public static let sidebarWidthRange: ClosedRange<Double> = 260...560
+    public static let defaultSidebarWidth: Double = 380
 
     public static let `default` = AppPreferences(
         piPathOverride: nil,
         appearance: .system,
         terminalHeight: 220,
-        fonts: .default
+        fonts: .default,
+        sidebarWidth: defaultSidebarWidth
     )
 
     public init(
         piPathOverride: String?,
         appearance: Appearance,
         terminalHeight: Double,
-        fonts: FontSettings = .default
+        fonts: FontSettings = .default,
+        sidebarWidth: Double = AppPreferences.defaultSidebarWidth
     ) {
         self.piPathOverride = piPathOverride
         self.appearance = appearance
         self.terminalHeight = terminalHeight
         self.fonts = fonts
+        self.sidebarWidth = AppPreferences.sidebarWidthRange.clamping(sidebarWidth)
     }
 }
 
@@ -43,6 +51,7 @@ public final class SettingsStore {
         static let uiFontSize = "pidesk.uiFontSize"
         static let chatFontFamily = "pidesk.chatFontFamily"
         static let chatFontSize = "pidesk.chatFontSize"
+        static let sidebarWidth = "pidesk.sidebarWidth"
     }
 
     private let defaults: UserDefaults
@@ -65,7 +74,8 @@ public final class SettingsStore {
             piPathOverride: (path?.isEmpty ?? true) ? nil : path,
             appearance: appearance,
             terminalHeight: height,
-            fonts: fonts
+            fonts: fonts,
+            sidebarWidth: defaults.object(forKey: Key.sidebarWidth) as? Double ?? AppPreferences.defaultSidebarWidth
         )
     }
 
@@ -89,6 +99,13 @@ public final class SettingsStore {
         saveFamily(preferences.fonts.chatFamily, Key.chatFontFamily)
         defaults.set(preferences.fonts.uiSize, forKey: Key.uiFontSize)
         defaults.set(preferences.fonts.chatSize, forKey: Key.chatFontSize)
+        defaults.set(preferences.sidebarWidth, forKey: Key.sidebarWidth)
+    }
+}
+
+extension ClosedRange where Bound == Double {
+    public func clamping(_ value: Double) -> Double {
+        Swift.min(Swift.max(value, lowerBound), upperBound)
     }
 }
 
