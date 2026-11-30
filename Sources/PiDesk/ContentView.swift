@@ -485,10 +485,10 @@ private struct UsageBar: View {
         }
         .font(AppFont.ui(10.5))
         .lineLimit(1)
-        // 20pt, not the composer's 12pt: the model row's HStack adds its own inset for
+        // 19pt, not the composer's 12pt: the model row's HStack adds its own inset for
         // the borderless menu, and lining the first glyph up with the cpu icon needs
-        // the extra 8pt.
-        .padding(.leading, 20)
+        // the extra 7pt.
+        .padding(.leading, 19)
         .padding(.trailing, 12)
         .padding(.top, 4)
         .padding(.bottom, 10)
