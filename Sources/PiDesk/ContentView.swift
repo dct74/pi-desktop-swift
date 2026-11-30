@@ -92,56 +92,6 @@ private struct SessionSidebar: View {
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }
-        .toolbar {
-            // Image (not Label) on purpose: a Label makes AppKit add its own
-            // tooltip from the title, which lands in a different spot than our
-            // .help() and makes the tip jump after a moment.
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    store.startNewSession()
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .padding(.leading, 8)
-                }
-                .accessibilityLabel("New session")
-            }
-            ToolbarItem {
-                Button {
-                    store.showTerminal.toggle()
-                } label: {
-                    Image(systemName: "terminal")
-                        .padding(.horizontal, 4)
-                }
-                .accessibilityLabel("Terminal")
-            }
-            ToolbarItem {
-                Button {
-                    store.refreshSessions()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .padding(.horizontal, 4)
-                }
-                .accessibilityLabel("Reload sessions")
-            }
-            ToolbarItem {
-                Button {
-                    store.showPackages = true
-                } label: {
-                    Image(systemName: "shippingbox")
-                        .padding(.horizontal, 4)
-                }
-                .accessibilityLabel("Packages")
-            }
-            ToolbarItem {
-                Button {
-                    store.showSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                        .padding(.horizontal, 4)
-                }
-                .accessibilityLabel("Settings")
-            }
-        }
     }
 }
 
@@ -195,6 +145,57 @@ private struct ChatPane: View {
         }
         .onDrop(of: [.fileURL], isTargeted: $store.isDropTargeted) { providers in
             AttachmentDropHandler.handle(providers, store: store)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    store.startNewSession()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+                .tip("New session (⌘N)")
+                .accessibilityLabel("New session")
+            }
+            ToolbarItem {
+                Button {
+                    store.showTerminal.toggle()
+                } label: {
+                    Image(systemName: "terminal")
+                        .padding(.horizontal, 4)
+                }
+                .tip("Toggle terminal (⌘J)")
+                .accessibilityLabel("Terminal")
+            }
+            ToolbarItem {
+                Button {
+                    store.refreshSessions()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .padding(.horizontal, 4)
+                }
+                .tip("Reload session list (⌘R)")
+                .accessibilityLabel("Reload sessions")
+            }
+            ToolbarItem {
+                Button {
+                    store.showPackages = true
+                } label: {
+                    Image(systemName: "shippingbox")
+                        .padding(.horizontal, 4)
+                }
+                .tip("Packages (⇧⌘P)")
+                .accessibilityLabel("Packages")
+            }
+            ToolbarItem {
+                Button {
+                    store.showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .padding(.horizontal, 4)
+                }
+                .tip("Settings (⌘,)")
+                .accessibilityLabel("Settings")
+            }
         }
     }
 }
@@ -376,7 +377,7 @@ private struct Composer: View {
                     Image(systemName: "paperclip")
                 }
                 .buttonStyle(.borderless)
-                .help("Attach files")
+                .tip("Attach files")
 
                 if store.isStreaming {
                     Button("Stop") { store.abort() }
@@ -412,7 +413,7 @@ private struct Composer: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.orange)
-                    .help("Clear queued messages")
+                    .tip("Clear queued messages")
                 }
                 Spacer()
                 if !store.statusLine().isEmpty {
@@ -494,7 +495,7 @@ private struct ModelMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Model — current: \(store.currentModelId.isEmpty ? "unknown" : store.currentModelId)")
+        .tip("Model — current: \(store.currentModelId.isEmpty ? "unknown" : store.currentModelId)")
     }
 }
 
@@ -520,7 +521,7 @@ private struct ThinkingMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Thinking level — compact, compress, clone, fork, session tree")
+        .tip("Thinking level — compact, compress, clone, fork, session tree")
     }
 }
 

@@ -227,7 +227,7 @@ struct CodeBlockView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(justCopied ? "Copied" : "Copy code")
-                .help(justCopied ? "Copied" : "Copy to clipboard")
+                .tip(justCopied ? "Copied" : "Copy to clipboard")
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
