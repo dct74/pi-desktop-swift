@@ -482,10 +482,11 @@ private struct UsageBar: View {
                     .foregroundStyle(Color.accentColor)
             }
         }
-        .font(AppFont.ui(10))
+        .font(AppFont.ui(12))
         .lineLimit(1)
         .padding(.horizontal, 12)
-        .padding(.vertical, 3)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
         .tip(store.usageTooltip)
     }
 
