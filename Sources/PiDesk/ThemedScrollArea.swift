@@ -91,26 +91,27 @@ enum ScrollStyler {
     }
 }
 
-/// Track = container background, knob = contrasting tone, and the whole thing is
-/// only visible while the user is scrolling.
+/// Track = container background (always drawn, so the strip never shows the
+/// scroll view's own white behind it), knob = contrasting tone that fades in
+/// while scrolling and back out 0.9s after the last event.
 final class ThemedScroller: NSScroller {
     var trackColor: NSColor = .windowBackgroundColor
     var knobColor: NSColor = .tertiaryLabelColor
 
+    private var knobAlpha: CGFloat = 0
+    private var fadeTimer: Timer?
     private var hideWorkItem: DispatchWorkItem?
     private static let fadeDelay: TimeInterval = 0.9
+    private let testMode = ProcessInfo.processInfo.environment["PIDESK_SCROLLER_TEST"] == "1"
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        let alwaysVisible = ProcessInfo.processInfo.environment["PIDESK_SCROLLER_TEST"] == "1"
-        layer?.opacity = alwaysVisible ? 1 : 0
+        knobAlpha = testMode ? 1 : 0
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-        wantsLayer = true
-        layer?.opacity = 0
+        knobAlpha = testMode ? 1 : 0
     }
 
     private var observing = false
@@ -118,45 +119,61 @@ final class ThemedScroller: NSScroller {
     func applyAutoHide() {
         guard !observing else { return }
         observing = true
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleScrollActivity),
-            name: NSScrollView.didLiveScrollNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleScrollActivity),
-            name: NSScrollView.didEndLiveScrollNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleScrollActivity),
-            name: NSView.boundsDidChangeNotification,
-            object: nil
-        )
+        for name in [
+            NSScrollView.didLiveScrollNotification,
+            NSScrollView.didEndLiveScrollNotification,
+            NSView.boundsDidChangeNotification,
+        ] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleScrollActivity),
+                name: name,
+                object: nil
+            )
+        }
     }
 
     @objc private func handleScrollActivity(_ notification: Notification) {
-        reveal()
+        guard !testMode else { return }
+        revealKnob()
     }
 
-    private func reveal() {
-        if ProcessInfo.processInfo.environment["PIDESK_SCROLLER_TEST"] == "1" { return }
+    private func revealKnob() {
         hideWorkItem?.cancel()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            animator().alphaValue = 1
-        }
+        animateKnob(to: 1)
         let work = DispatchWorkItem { [weak self] in
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.25
-                self?.animator().alphaValue = 0
-            }
+            self?.animateKnob(to: 0)
         }
         hideWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.fadeDelay, execute: work)
+    }
+
+    private func animateKnob(to target: CGFloat) {
+        fadeTimer?.invalidate()
+        fadeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            let step: CGFloat = target > self.knobAlpha ? 0.18 : -0.12
+            self.knobAlpha = min(max(self.knobAlpha + step, 0), 1)
+            self.needsDisplay = true
+            if abs(self.knobAlpha - target) < 0.01 {
+                self.knobAlpha = target
+                self.needsDisplay = true
+                timer.invalidate()
+                self.fadeTimer = nil
+            }
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Track first, unconditionally: the strip must always read as background,
+        // otherwise the scroll view's own white shows through while the knob is
+        // hidden.
+        trackColor.setFill()
+        bounds.fill()
+        drawKnob()
     }
 
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
@@ -165,6 +182,7 @@ final class ThemedScroller: NSScroller {
     }
 
     override func drawKnob() {
+        guard knobAlpha > 0.01 else { return }
         let knobRect = rect(for: .knob)
         guard knobRect.width > 0, knobRect.height > 0 else { return }
         let inset = knobRect.width > knobRect.height
@@ -172,7 +190,7 @@ final class ThemedScroller: NSScroller {
             : knobRect.insetBy(dx: 1, dy: 3)
         let radius = min(inset.width, inset.height) / 2
         let path = NSBezierPath(roundedRect: inset, xRadius: radius, yRadius: radius)
-        knobColor.setFill()
+        knobColor.withAlphaComponent(knobAlpha).setFill()
         path.fill()
     }
 }
