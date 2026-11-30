@@ -97,6 +97,8 @@ final class AppStore: ObservableObject {
     @Published private(set) var checkingUpdates = false
     @Published var showSettings = false
     @Published var windowTitle = "Pi Desk"
+    @Published var showTreeSheet = false
+    @Published var showForkSheet = false
     @Published var showTerminal = false
     @Published var terminalCommand = ""
     @Published private(set) var terminalLines: [TerminalLine] = []
@@ -276,6 +278,63 @@ final class AppStore: ObservableObject {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         status = text.count > 60 ? "Copied" : "Copied: \(text)"
+    }
+
+    /// pi renames the active session, so open it first, then rename.
+    func rename(_ session: SessionSummary) {
+        let alert = NSAlert()
+        alert.messageText = "Rename session"
+        alert.informativeText = "The name is stored as a session_info entry in the transcript."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = session.title
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            status = "Rename cancelled: empty name"
+            return
+        }
+
+        Task {
+            do {
+                if currentSessionPath != session.path {
+                    await open(session: session)
+                }
+                guard let controller else { return }
+                try await controller.setSessionName(name)
+                if let index = sessions.firstIndex(where: { $0.path == session.path }) {
+                    let old = sessions[index]
+                    sessions[index] = SessionSummary(
+                        id: old.id,
+                        path: old.path,
+                        cwd: old.cwd,
+                        title: name,
+                        modified: Date(),
+                        size: old.size
+                    )
+                }
+                status = "Renamed to \(name)"
+                refreshSessions()
+            } catch {
+                status = "Rename failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Opens the session first (forking applies to the active session) and shows
+    /// the fork chooser.
+    func forkFromSession(_ session: SessionSummary) {
+        Task {
+            if currentSessionPath != session.path {
+                await open(session: session)
+            }
+            loadForkOptions()
+            showForkSheet = true
+        }
     }
 
     /// Deleting a session removes the JSONL file; confirmed via a modal alert.

@@ -86,9 +86,10 @@ scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
 
 ## Sidebar
 
-Session rows have a right-click menu: open, copy the session path or id, reveal
-in Finder, open the project folder, reload the list, and delete the session file
-(with a confirmation).
+Session rows have a right-click menu: open, rename (stored as a `session_info`
+entry), fork from a message, copy the session path or id, reveal in Finder, open
+the project folder, reload the list, and delete the session file (with a
+confirmation).
 
 Scroll views use a themed scroller: the track is painted in the container's own
 background colour (so the strip blends in), the knob contrasts, and the scroller

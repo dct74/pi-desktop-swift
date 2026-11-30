@@ -21,6 +21,12 @@ struct ContentView: View {
         .sheet(isPresented: $store.showSettings) {
             SettingsSheet(store: store, isPresented: $store.showSettings)
         }
+        .sheet(isPresented: $store.showTreeSheet) {
+            SessionTreeSheet(store: store, isPresented: $store.showTreeSheet)
+        }
+        .sheet(isPresented: $store.showForkSheet) {
+            ForkSheet(store: store, isPresented: $store.showForkSheet)
+        }
         .sheet(item: $store.extensionDialog) { dialog in
             ExtensionDialogSheet(store: store, dialog: dialog)
         }
@@ -468,7 +474,6 @@ private struct ThinkingMenu: View {
 
 private struct SessionMenu: View {
     @ObservedObject var store: AppStore
-    @StateObject private var panels = PanelState()
 
     var body: some View {
         Menu {
@@ -482,12 +487,12 @@ private struct SessionMenu: View {
             }
             Button("Fork from message…") {
                 store.loadForkOptions()
-                panels.showFork = true
+                store.showForkSheet = true
             }
             Divider()
             Button("Session tree…") {
                 store.loadSessionTree()
-                panels.showTree = true
+                store.showTreeSheet = true
             }
         } label: {
             Label("Session", systemImage: "slider.horizontal.3")
@@ -495,18 +500,7 @@ private struct SessionMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .sheet(isPresented: $panels.showTree) {
-            SessionTreeSheet(store: store, isPresented: $panels.showTree)
-        }
-        .sheet(isPresented: $panels.showFork) {
-            ForkSheet(store: store, isPresented: $panels.showFork)
-        }
     }
-}
-
-final class PanelState: ObservableObject {
-    @Published var showTree = false
-    @Published var showFork = false
 }
 
 private struct SessionTreeSheet: View {
@@ -724,6 +718,12 @@ struct SessionContextMenu: View {
         Button("Open") {
             store.selectedSessionPath = session.path
             Task { await store.open(session: session) }
+        }
+        Button("Rename…") {
+            store.rename(session)
+        }
+        Button("Fork from message…") {
+            store.forkFromSession(session)
         }
         Divider()
         Button("Copy session path") {

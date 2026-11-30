@@ -88,6 +88,12 @@ public final class PiSessionController {
         emit(.sessionChanged)
     }
 
+    /// Renames the *active* session (pi stores the name as a session_info entry).
+    public func setSessionName(_ name: String) async throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try await requireClient().request("set_session_name", ["name": trimmed])
+    }
+
     public func newSession() async throws {
         streamingText = ""
         _ = try await requireClient().request("new_session")
