@@ -102,6 +102,11 @@ final class AppStore: ObservableObject {
     @Published var showSettings = false
     @Published var windowTitle = "Pi Desk"
     @Published var showTreeSheet = false
+    @Published var showPackages = false
+    @Published private(set) var packages: [PiPackage] = []
+    @Published private(set) var packageLog: [String] = []
+    @Published private(set) var packageBusy = false
+    @Published var packageSourceInput = ""
     /// Persistent text blocks extensions pinned above/below the composer.
     @Published private(set) var widgets: [ExtensionWidget] = []
     static let widgetLineLimit = 40
@@ -142,6 +147,7 @@ final class AppStore: ObservableObject {
         phase = .starting
         preferences = settingsStore.load()
         AppFont.current = preferences.fonts
+        refreshPackages()
 
         guard let binary = locatePi() else {
             phase = .failed("Could not find the `pi` CLI. Install it with:\n  npm install -g @earendil-works/pi-coding-agent")
@@ -279,6 +285,71 @@ final class AppStore: ObservableObject {
                 isStreaming = false
                 status = error.localizedDescription
             }
+        }
+    }
+
+    // MARK: - Packages
+
+    func refreshPackages() {
+        packages = PackageCatalog.load(settingsURL: PackageCatalog.settingsURL())
+    }
+
+    func installPackage() {
+        let source = packageSourceInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !source.isEmpty else { return }
+        packageSourceInput = ""
+        runPackageCommand(["install", source], label: "Install \(source)")
+    }
+
+    func removePackage(_ package: PiPackage) {
+        runPackageCommand(["remove", package.source], label: "Remove \(package.source)")
+    }
+
+    func updatePackages() {
+        runPackageCommand(["update"], label: "Update all packages")
+    }
+
+    /// Runs `pi install|remove|update` and folds stdout/stderr into the panel log.
+    private func runPackageCommand(_ arguments: [String], label: String) {
+        guard !packageBusy, let binary = locatePi() else {
+            if locatePi() == nil { packageLog.append("pi binary not found") }
+            return
+        }
+        packageBusy = true
+        appendPackageLog("$ pi \(arguments.joined(separator: " "))")
+        Task {
+            let result = await ShellRunner.run(
+                binary.url,
+                arguments: arguments,
+                currentDirectory: URL(fileURLWithPath: NSHomeDirectory()),
+                environment: packageCommandEnvironment(binary: binary),
+                timeout: 180
+            )
+            let stdout = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stderr = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !stdout.isEmpty { appendPackageLog(stdout) }
+            if !stderr.isEmpty { appendPackageLog(stderr) }
+            appendPackageLog(result.timedOut ? "timed out" : "\(label): exit \(result.status)")
+            packageBusy = false
+            refreshPackages()
+        }
+    }
+
+    /// pi spawns node for its own package operations; keep the child PATH intact.
+    private func packageCommandEnvironment(binary: PiBinary) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = PiDiscovery.childPath(prepending: [binary.url.deletingLastPathComponent().path])
+        return env
+    }
+
+    func clearPackageLog() {
+        packageLog.removeAll()
+    }
+
+    private func appendPackageLog(_ line: String) {
+        packageLog.append(line)
+        if packageLog.count > 400 {
+            packageLog.removeFirst(packageLog.count - 400)
         }
     }
 

@@ -82,6 +82,12 @@ func installMainMenu(store: AppStore) {
     reloadItem.target = MenuActions.shared
     reloadItem.action = #selector(MenuActions.reloadSessions)
     viewMenu.addItem(reloadItem)
+    let packagesItem = NSMenuItem(title: "Packages…", action: nil, keyEquivalent: "p")
+    packagesItem.keyEquivalentModifierMask = [.command, .shift]
+    packagesItem.target = MenuActions.shared
+    packagesItem.action = #selector(MenuActions.openPackages)
+    viewMenu.addItem(packagesItem)
+
     let newSessionItem = NSMenuItem(title: "New Session", action: nil, keyEquivalent: "n")
     newSessionItem.target = MenuActions.shared
     newSessionItem.action = #selector(MenuActions.newSession)
@@ -99,6 +105,7 @@ final class MenuActions: NSObject {
     weak var store: AppStore?
 
     @objc func openSettings() { store?.showSettings = true }
+    @objc func openPackages() { store?.showPackages = true }
     @objc func toggleTerminal() { store?.showTerminal.toggle() }
     @objc func reloadSessions() { store?.refreshSessions() }
     @objc func newSession() { store?.startNewSession() }

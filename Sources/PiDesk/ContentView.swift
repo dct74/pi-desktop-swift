@@ -21,6 +21,9 @@ struct ContentView: View {
         .sheet(isPresented: $store.showSettings) {
             SettingsSheet(store: store, isPresented: $store.showSettings)
         }
+        .sheet(isPresented: $store.showPackages) {
+            PackagesSheet(store: store, isPresented: $store.showPackages)
+        }
         .sheet(isPresented: $store.showTreeSheet) {
             SessionTreeSheet(store: store, isPresented: $store.showTreeSheet)
         }
@@ -109,6 +112,13 @@ private struct SessionSidebar: View {
                     store.refreshSessions()
                 } label: {
                     Label("Reload sessions", systemImage: "arrow.clockwise")
+                }
+            }
+            ToolbarItem {
+                Button {
+                    store.showPackages = true
+                } label: {
+                    Label("Packages", systemImage: "shippingbox")
                 }
             }
             ToolbarItem {

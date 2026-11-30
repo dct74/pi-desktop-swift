@@ -84,6 +84,14 @@ scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
   shown as status, everything else is declined so extensions never hang).
 - `get_messages` returns the whole transcript; Pi Desk renders the last 200 rows for now.
 
+## Packages
+
+⇧⌘P (or the toolbar box icon) opens a package panel backed by
+`~/.pi/agent/settings.json`: it lists installed sources with their kind (npm /
+git / local), installs a new source through `pi install`, removes with
+`pi remove`, and updates everything with `pi update`. Command output is shown in
+the panel so failures are visible.
+
 ## Extension widgets
 
 `setWidget` text blocks are pinned above or below the composer, keyed per
