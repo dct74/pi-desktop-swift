@@ -62,13 +62,17 @@ enum ScrollStyler {
             NSLog("PiDesk: themed scroll area applied to \(type(of: scrollView))")
         }
         scrollView.scrollerStyle = .legacy
-        scrollView.drawsBackground = true
-        scrollView.backgroundColor = background
+        // Transparent strip: whatever the container paints (solid colour or a
+        // material) shows through, so the track can never drift from the list
+        // background. Painting it ourselves mismatch as soon as the list uses a
+        // material or a slightly different system colour.
+        scrollView.drawsBackground = false
         // Without this the scroll view hides scrollers when idle, which would
         // also hide the track we deliberately match to the background.
         scrollView.autohidesScrollers = false
         scrollView.hasVerticalScroller = true
 
+        _ = background
         let vertical = scrollView.verticalScroller as? ThemedScroller ?? {
             let scroller = ThemedScroller()
             scrollView.verticalScroller = scroller
@@ -172,17 +176,13 @@ final class ThemedScroller: NSScroller {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // Track first, unconditionally: the strip must always read as background,
-        // otherwise the scroll view's own white shows through while the knob is
-        // hidden.
-        trackColor.setFill()
-        bounds.fill()
+        // No track fill: the scroll view is transparent, so the container's own
+        // background shows through and the strip matches by construction.
         drawKnob()
     }
 
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
-        trackColor.setFill()
-        slotRect.fill()
+        // Intentionally empty — see draw(_:).
     }
 
     override func drawKnob() {
