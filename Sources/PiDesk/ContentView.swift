@@ -279,7 +279,8 @@ private struct MessageList: View {
                 if !store.streamingText.isEmpty {
                     MessageRow(
                         message: ChatMessage(id: "streaming", role: .assistant, text: store.streamingText),
-                        store: store
+                        store: store,
+                        isStreaming: true
                     )
                     .id(streamingAnchor)
                 }
@@ -305,6 +306,7 @@ private struct MessageList: View {
 private struct MessageRow: View {
     let message: ChatMessage
     @ObservedObject var store: AppStore
+    var isStreaming = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -322,8 +324,16 @@ private struct MessageRow: View {
                 )
             }
             if !message.text.isEmpty {
-                if message.role == .assistant {
+                if message.role == .assistant && !isStreaming {
                     MarkdownText(text: message.text, store: store, ownerId: "msg-\(message.id)")
+                } else if message.role == .assistant {
+                    // Markdown would be re-parsed for every streamed delta.
+                    Text(message.text)
+                        .textSelection(.enabled)
+                        .font(AppFont.chat(12.5))
+                        .lineSpacing(AppFont.chatLineSpacing(12.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Text(message.text)
                         .textSelection(.enabled)

@@ -142,7 +142,9 @@ func installQuitMonitor(onForceQuit: @escaping () -> Void) {
         NSApp.terminate(nil)
         // A key SwiftUI sheet can swallow the termination request, so make sure the
         // process really goes away.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        // Deliberately not on the main queue: a busy layout pass would otherwise
+        // postpone the exit (the Dock icon stayed for seconds while a reply streamed).
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.2) {
             // Last resort: signal the children directly so nothing is orphaned when
             // the process disappears here.
             ChildProcessRegistry.terminateAll()

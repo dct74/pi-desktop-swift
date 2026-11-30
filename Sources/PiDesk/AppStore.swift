@@ -20,9 +20,11 @@ final class AppStore: ObservableObject {
     static let pageSize = 60
 
     /// Timeline rows for the current transcript (workflows folded, results attached).
-    var rows: [TimelineRow] {
-        TimelineBuilder.build(messages)
-    }
+    /// Rebuilt only when the transcript changes: it used to be computed on every
+    /// access, and the list body reads it several times per render — with a long
+    /// session that alone kept the main thread busy for seconds while a reply
+    /// streamed in.
+    @Published private(set) var rows: [TimelineRow] = []
 
     var visibleRows: [TimelineRow] {
         let all = rows
@@ -31,6 +33,11 @@ final class AppStore: ObservableObject {
 
     var hiddenRowCount: Int {
         max(0, rows.count - visibleRowCount)
+    }
+
+    private func setMessages(_ newMessages: [ChatMessage]) {
+        messages = newMessages
+        rows = TimelineBuilder.build(newMessages)
     }
 
     func loadEarlierRows() {
@@ -199,7 +206,7 @@ final class AppStore: ObservableObject {
     func retryBootstrap() {
         controller?.stop()
         controller = nil
-        messages = []
+        setMessages([])
         streamingText = ""
         isStreaming = false
         updateInfo = nil
@@ -230,14 +237,14 @@ final class AppStore: ObservableObject {
         guard currentSessionPath != session.path else { return }
         currentSessionPath = session.path
         selectedSessionPath = session.path
-        messages = []
+        setMessages([])
         streamingText = ""
         isStreaming = false
         resetPaging()
         status = "Opening \(session.title)…"
         do {
             try await controller.switchSession(path: session.path)
-            messages = try await controller.messages()
+            setMessages(try await controller.messages())
             scrollAnchorId += 1
             await refreshState()
             status = session.cwd
@@ -253,7 +260,7 @@ final class AppStore: ObservableObject {
                 try await controller.newSession()
                 currentSessionPath = nil
                 selectedSessionPath = nil
-                messages = []
+                setMessages([])
                 streamingText = ""
                 resetPaging()
                 await refreshState()
@@ -549,7 +556,7 @@ final class AppStore: ObservableObject {
             if currentSessionPath == session.path {
                 currentSessionPath = nil
                 selectedSessionPath = nil
-                messages = []
+                setMessages([])
             }
             sessions.removeAll { $0.path == session.path }
             status = "Deleted \(session.title)"
@@ -834,7 +841,7 @@ final class AppStore: ObservableObject {
     private func reloadMessages() async {
         guard let controller else { return }
         do {
-            messages = try await controller.messages()
+            setMessages(try await controller.messages())
         } catch {
             status = error.localizedDescription
         }
