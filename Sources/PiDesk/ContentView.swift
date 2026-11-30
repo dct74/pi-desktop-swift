@@ -93,45 +93,58 @@ private struct SessionSidebar: View {
             }
         }
         .toolbar {
+            // Image (not Label) on purpose: a Label makes AppKit add its own
+            // tooltip from the title, which lands in a different spot than our
+            // .help() and makes the tip jump after a moment.
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.startNewSession()
                 } label: {
-                    Label("New session", systemImage: "square.and.pencil")
+                    Image(systemName: "square.and.pencil")
+                        .padding(.leading, 14)   // wider gap from the traffic lights
                 }
                 .help("New session (⌘N)")
+                .accessibilityLabel("New session")
             }
             ToolbarItem {
                 Button {
                     store.showTerminal.toggle()
                 } label: {
-                    Label("Terminal", systemImage: "terminal")
+                    Image(systemName: "terminal")
+                        .padding(.horizontal, 4)
                 }
                 .help("Toggle terminal (⌘J)")
+                .accessibilityLabel("Terminal")
             }
             ToolbarItem {
                 Button {
                     store.refreshSessions()
                 } label: {
-                    Label("Reload sessions", systemImage: "arrow.clockwise")
+                    Image(systemName: "arrow.clockwise")
+                        .padding(.horizontal, 4)
                 }
                 .help("Reload session list (⌘R)")
+                .accessibilityLabel("Reload sessions")
             }
             ToolbarItem {
                 Button {
                     store.showPackages = true
                 } label: {
-                    Label("Packages", systemImage: "shippingbox")
+                    Image(systemName: "shippingbox")
+                        .padding(.horizontal, 4)
                 }
                 .help("Packages (⇧⌘P)")
+                .accessibilityLabel("Packages")
             }
             ToolbarItem {
                 Button {
                     store.showSettings = true
                 } label: {
-                    Label("Settings", systemImage: "gearshape")
+                    Image(systemName: "gearshape")
+                        .padding(.horizontal, 4)
                 }
                 .help("Settings (⌘,)")
+                .accessibilityLabel("Settings")
             }
         }
     }
