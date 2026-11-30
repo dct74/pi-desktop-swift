@@ -101,11 +101,8 @@ private struct SessionSidebar: View {
                     store.startNewSession()
                 } label: {
                     Image(systemName: "square.and.pencil")
-                        // Pushes the cluster towards the sidebar's trailing edge, so
-                        // the AppKit sidebar toggle keeps clear space after it.
-                        .padding(.leading, 56)
+                        .padding(.leading, 8)
                 }
-                .help("New session (⌘N)")
                 .accessibilityLabel("New session")
             }
             ToolbarItem {
@@ -115,7 +112,6 @@ private struct SessionSidebar: View {
                     Image(systemName: "terminal")
                         .padding(.horizontal, 4)
                 }
-                .help("Toggle terminal (⌘J)")
                 .accessibilityLabel("Terminal")
             }
             ToolbarItem {
@@ -125,7 +121,6 @@ private struct SessionSidebar: View {
                     Image(systemName: "arrow.clockwise")
                         .padding(.horizontal, 4)
                 }
-                .help("Reload session list (⌘R)")
                 .accessibilityLabel("Reload sessions")
             }
             ToolbarItem {
@@ -135,7 +130,6 @@ private struct SessionSidebar: View {
                     Image(systemName: "shippingbox")
                         .padding(.horizontal, 4)
                 }
-                .help("Packages (⇧⌘P)")
                 .accessibilityLabel("Packages")
             }
             ToolbarItem {
@@ -145,7 +139,6 @@ private struct SessionSidebar: View {
                     Image(systemName: "gearshape")
                         .padding(.horizontal, 4)
                 }
-                .help("Settings (⌘,)")
                 .accessibilityLabel("Settings")
             }
         }

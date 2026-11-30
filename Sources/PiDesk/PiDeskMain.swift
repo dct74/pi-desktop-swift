@@ -24,6 +24,11 @@ enum PiDeskMain {
         window.title = "Pi Desk"
         window.titlebarAppearsTransparent = true
 
+        // Tooltips come from NSToolbarItem rather than SwiftUI's .help(): an item
+        // whose *view* also carries a tip makes AppKit show two tooltips anchored
+        // differently (the tip appears low, then jumps up within a second).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { installToolbarTips(window: window) }
+
         // SwiftUI must not drive the window size: with a sizing option set, the
         // hosting controller resizes the window to its ideal content size on
         // every layout pass, which throws away the restored frame.
@@ -113,6 +118,32 @@ final class MenuActions: NSObject {
     @objc func toggleTerminal() { store?.showTerminal.toggle() }
     @objc func reloadSessions() { store?.refreshSessions() }
     @objc func newSession() { store?.startNewSession() }
+}
+
+/// Assigns one AppKit tooltip per toolbar item, in the order the SwiftUI items
+/// were declared (system items are skipped).
+@MainActor
+func installToolbarTips(window: NSWindow, attempt: Int = 0) {
+    guard let toolbar = window.toolbar else { return }
+    let tips = [
+        "New session (⌘N)",
+        "Toggle terminal (⌘J)",
+        "Reload session list (⌘R)",
+        "Packages (⇧⌘P)",
+        "Settings (⌘,)",
+    ]
+    let ours = toolbar.items.filter { item in
+        let id = item.itemIdentifier.rawValue
+        return !id.hasPrefix("com.apple.") && !id.hasPrefix("NSToolbar")
+    }
+    for (item, tip) in zip(ours, tips) {
+        item.toolTip = tip
+    }
+    if ours.count < tips.count, attempt < 6 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            installToolbarTips(window: window, attempt: attempt + 1)
+        }
+    }
 }
 
 /// A SwiftUI sheet is its own window and swallows the ⌘Q key equivalent, so the
