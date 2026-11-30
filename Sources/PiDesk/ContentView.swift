@@ -146,6 +146,15 @@ private struct ChatPane: View {
         .onDrop(of: [.fileURL], isTargeted: $store.isDropTargeted) { providers in
             AttachmentDropHandler.handle(providers, store: store)
         }
+        // The transcript scrolls under the titlebar (fullSizeContentView), so an
+        // opaque strip in the conversation's own background keeps the toolbar legible
+        // without turning it into a separate grey bar.
+        .overlay(alignment: .top) {
+            Color(nsColor: .textBackgroundColor)
+                .frame(height: 52)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {

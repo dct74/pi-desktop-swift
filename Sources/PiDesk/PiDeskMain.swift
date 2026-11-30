@@ -22,10 +22,11 @@ enum PiDeskMain {
             defer: false
         )
         window.title = "Pi Desk"
-        // Opaque titlebar: with a transparent one the transcript scrolled straight
-        // under the toolbar and the icons blended into the message text.
-        window.titlebarAppearsTransparent = false
-        window.titlebarSeparatorStyle = .line
+        // Transparent titlebar + the strip drawn by the chat pane: an opaque
+        // window titlebar would paint its own grey over the conversation instead of
+        // matching its background.
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
 
         // SwiftUI must not drive the window size: with a sizing option set, the
         // hosting controller resizes the window to its ideal content size on
