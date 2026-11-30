@@ -70,6 +70,12 @@ public final class RpcClient {
     }
 
     public var executableURL: URL { executable }
+    /// Pid of the spawned child, if any.
+    public var childPID: Int32? {
+        lock.lock()
+        defer { lock.unlock() }
+        return process?.processIdentifier
+    }
     public var workingDirectoryURL: URL { workingDirectory }
 
     public var isRunning: Bool {
@@ -136,10 +142,14 @@ public final class RpcClient {
         self.process = process
         self.stdinHandle = stdinPipe.fileHandleForWriting
         self.closed = false
+        ChildProcessRegistry.register(process.processIdentifier)
     }
 
     public func stop() {
         lock.lock()
+        if let pid = process?.processIdentifier {
+            ChildProcessRegistry.unregister(pid)
+        }
         let running = process
         process = nil
         stdinHandle = nil
@@ -296,6 +306,9 @@ public final class RpcClient {
     }
 
     private func handleTermination(status: Int32) {
+        if let pid = process?.processIdentifier {
+            ChildProcessRegistry.unregister(pid)
+        }
         lock.lock()
         closed = true
         let waiting = pending

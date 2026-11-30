@@ -69,3 +69,42 @@ struct RpcClientTests {
         }
     }
 }
+
+@Suite("child process registry")
+struct ChildProcessRegistryTests {
+    @Test("a spawned child is tracked and dropped when the client stops")
+    func tracksRealChild() async throws {
+        guard let client = makeTestClient() else { return }
+        try client.start()
+        let pid = try #require(client.childPID)
+        #expect(ChildProcessRegistry.contains(pid))
+        #expect(ChildProcessRegistry.count > 0)
+
+        client.stop()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(!ChildProcessRegistry.contains(pid))
+    }
+
+    @Test("terminateAll signals every tracked child")
+    func terminateAllClearsRegistry() {
+        let before = ChildProcessRegistry.count
+        ChildProcessRegistry.register(999_002)
+        ChildProcessRegistry.terminateAll()
+        #expect(ChildProcessRegistry.count == 0)
+        #expect(!ChildProcessRegistry.contains(999_002))
+        if before > 0 { ChildProcessRegistry.register(999_003) }
+    }
+
+    private func makeTestClient() -> RpcClient? {
+        let script = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/fake-pi.py")
+        guard FileManager.default.fileExists(atPath: script.path) else { return nil }
+        return RpcClient(
+            executable: URL(fileURLWithPath: "/usr/bin/python3"),
+            workingDirectory: URL(fileURLWithPath: NSTemporaryDirectory()),
+            baseArguments: [],
+            extraArguments: [script.path]
+        )
+    }
+}

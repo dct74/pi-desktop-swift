@@ -1,4 +1,5 @@
 import AppKit
+import PiDeskCore
 import SwiftUI
 
 @MainActor
@@ -135,12 +136,16 @@ func installQuitMonitor(onForceQuit: @escaping () -> Void) {
             && event.charactersIgnoringModifiers?.lowercased() == "q"
         guard isQuit else { return event }
 
+        // Stop pi off the main thread: terminate() waits for the child and would
+        // otherwise stall the quit.
+        DispatchQueue.global(qos: .userInitiated).async(execute: onForceQuit)
         NSApp.terminate(nil)
-        // A key SwiftUI sheet swallows the termination request, so make sure the
-        // process really goes away — and stop pi first so no orphan keeps the
-        // session lock.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            onForceQuit()
+        // A key SwiftUI sheet can swallow the termination request, so make sure the
+        // process really goes away.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            // Last resort: signal the children directly so nothing is orphaned when
+            // the process disappears here.
+            ChildProcessRegistry.terminateAll()
             exit(0)
         }
         return nil

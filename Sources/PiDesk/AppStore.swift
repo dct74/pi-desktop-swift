@@ -144,10 +144,16 @@ final class AppStore: ObservableObject {
 
     var piBinary: PiBinary? { controller?.binary }
 
-    /// Called on quit: stop the pi runtime so no orphan holds the session.
+    /// Called on quit: stop the pi runtime so no orphan holds the session. The stop
+    /// joins the child process, so it must not run on the main thread — otherwise the
+    /// app hangs between the quit request and the process actually exiting.
     func shutdown() {
-        controller?.stop()
-        controller = nil
+        let controller = self.controller
+        self.controller = nil
+        guard let controller else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            controller.stop()
+        }
     }
 
     func bootstrap() {
