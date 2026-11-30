@@ -53,6 +53,7 @@ enum PiDeskMain {
         // macOS shows no menu bar at all (no Cmd-Q, no Settings, no Edit menu).
         installMainMenu(store: store)
         installQuitMonitor(onForceQuit: { store.shutdown() })
+        installPaletteMonitor(store: store)
         if (NSApp.mainMenu?.items.count ?? 0) < 3 {
             NSLog("PiDesk: main menu was not installed — menu bar will be missing")
         }
@@ -151,6 +152,34 @@ func installQuitMonitor(onForceQuit: @escaping () -> Void) {
             exit(0)
         }
         return nil
+    }
+}
+
+/// Arrow keys and Escape move through the `/` palette while it is showing; the text
+/// field would otherwise treat them as caret movement.
+@MainActor
+func installPaletteMonitor(store: AppStore) {
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        // Arrow keys carry .numericPad, so only the real modifiers count.
+        let modifiers: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+        guard store.isSlashPaletteVisible, event.modifierFlags.intersection(modifiers).isEmpty
+        else { return event }
+        switch event.keyCode {
+        case 126: // up
+            store.moveSlashSelection(-1)
+            return nil
+        case 125: // down
+            store.moveSlashSelection(1)
+            return nil
+        case 53: // escape
+            store.dismissSlashPalette()
+            return nil
+        case 36, 76: // return: the text field would submit the half-typed command
+            store.acceptSlashSelection()
+            return nil
+        default:
+            return event
+        }
     }
 }
 

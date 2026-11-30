@@ -116,6 +116,21 @@ public final class PiSessionController {
 
     // MARK: - Model / thinking
 
+    /// Extension commands, prompt templates and skills pi exposes for `/name args`.
+    public func commands() async throws -> [SlashCommand] {
+        let data = try await requireClient().request("get_commands")
+        let raw = (data["commands"] as? [JsonObject]) ?? []
+        return raw.compactMap { item in
+            guard let name = item["name"] as? String else { return nil }
+            let source = SlashCommand.Source(rawValue: (item["source"] as? String) ?? "") ?? .extensionCommand
+            return SlashCommand(
+                name: name,
+                summary: (item["description"] as? String) ?? "",
+                source: source
+            )
+        }
+    }
+
     public func availableModels() async throws -> [ModelOption] {
         ProtocolParsers.models(from: try await requireClient().request("get_available_models"))
     }

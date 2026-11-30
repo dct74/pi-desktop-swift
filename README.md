@@ -108,6 +108,15 @@ everything else is queued as an `@path` reference that pi reads with its own
 tools. Queued items show as chips above the composer and can be removed before
 sending.
 
+## Slash commands
+
+Typing `/` at the start of the composer opens a palette: app actions (`/model`,
+`/thinking`, `/compact`, `/fork`, `/clone`, `/tree`, `/new`, `/copy`, `/settings`,
+`/packages`, `/quit`), plus everything pi reports through `get_commands` — extension
+commands, prompt templates and skills. `↑`/`↓` move, `⏎` runs or completes, `esc`
+dismisses. Remote commands are completed as `/name ` so you can add arguments; pi
+expands them when the message is sent, exactly as in the TUI.
+
 ## Sidebar
 
 Session rows have a right-click menu: open, rename (stored as a `session_info`
@@ -134,6 +143,7 @@ also covers Markdown, code blocks and the AppKit-rendered paragraph views.
 | ⌘J | Toggle the command terminal |
 | ⌘N | New session |
 | ⌘R | Reload the session list |
+| `/` | Slash command palette (in the composer) |
 
 ## Roadmap
 

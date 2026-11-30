@@ -130,6 +130,9 @@ private struct ChatPane: View {
             MessageList(store: store)
             WidgetStack(store: store, placement: .aboveEditor)
             Divider()
+            if store.isSlashPaletteVisible {
+                SlashPaletteView(store: store)
+            }
             Composer(store: store)
             WidgetStack(store: store, placement: .belowEditor)
             if store.showTerminal {
@@ -366,6 +369,83 @@ private struct MessageRow: View {
     }
 }
 
+private struct SlashPaletteView: View {
+    @ObservedObject var store: AppStore
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(store.slashEntries.enumerated()), id: \.element.id) { index, entry in
+                            SlashRow(entry: entry, selected: index == store.slashSelection) {
+                                store.runSlash(entry)
+                            }
+                        }
+                    }
+                }
+                .onChange(of: store.slashSelection) { _, selection in
+                    let entries = store.slashEntries
+                    guard entries.indices.contains(selection) else { return }
+                    withAnimation(.easeOut(duration: 0.1)) {
+                        proxy.scrollTo(entries[selection].id, anchor: .center)
+                    }
+                }
+            }
+            .frame(maxHeight: 240)
+
+            HStack(spacing: 6) {
+                Text("↑↓ select · ⏎ run · esc dismiss")
+                    .font(AppFont.ui(9.5))
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                Text("\(store.slashEntries.count)")
+                    .font(AppFont.ui(9.5))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+        }
+        .background(Color(nsColor: .controlBackgroundColor))
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+private struct SlashRow: View {
+    let entry: AppStore.SlashEntry
+    let selected: Bool
+    let run: () -> Void
+
+    var body: some View {
+        Button(action: run) {
+            HStack(spacing: 8) {
+                Text(entry.title)
+                    .font(AppFont.ui(12, weight: .medium))
+                    .lineLimit(1)
+                if !entry.detail.isEmpty {
+                    Text(entry.detail)
+                        .font(AppFont.ui(10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if !entry.badge.isEmpty {
+                    Text(entry.badge)
+                        .font(AppFont.ui(9))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? Color.accentColor.opacity(0.18) : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(entry.id)
+    }
+}
+
 private struct Composer: View {
     @ObservedObject var store: AppStore
 
@@ -377,7 +457,9 @@ private struct Composer: View {
                         .textFieldStyle(.plain)
                         .font(AppFont.ui(12.5))
                         .lineLimit(1...8)
-                        .onSubmit { store.send() }
+                        .onSubmit {
+                            if !store.acceptSlashSelection() { store.send() }
+                        }
                     if store.isStreaming {
                         Button {
                             store.sendAsSteer.toggle()

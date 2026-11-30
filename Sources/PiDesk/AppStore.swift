@@ -132,7 +132,18 @@ final class AppStore: ObservableObject {
     /// Identifier of the code block whose Copy button currently reads "Copied".
     @Published private(set) var copiedBlockId: String?
     @Published var selectedSessionPath: URL?
-    @Published var composerText = ""
+    @Published var composerText = "" {
+        didSet {
+            if slashSelection != 0 { slashSelection = 0 }
+        }
+    }
+    /// Highlighted row in the `/` palette.
+    @Published var slashSelection = 0
+    /// Set when the palette is dismissed with Esc: it stays hidden while the
+    /// composer keeps that exact text.
+    @Published private(set) var slashDismissedFor: String?
+    /// Extension commands, prompt templates and skills reported by pi.
+    @Published private(set) var remoteCommands: [SlashCommand] = []
 
     private var controller: PiSessionController?
     private let sessionStore = SessionStore()
@@ -661,6 +672,133 @@ final class AppStore: ObservableObject {
 
     // MARK: - M3 actions
 
+    // MARK: - Slash palette
+
+    struct SlashEntry: Identifiable {
+        enum Payload {
+            case command(SlashCommand)
+            case model(ModelOption)
+            case thinking(String)
+        }
+
+        let id: String
+        /// What the row shows above the summary.
+        let title: String
+        let detail: String
+        let badge: String
+        let payload: Payload
+    }
+
+    var slashEntries: [SlashEntry] {
+        let text = composerText
+        guard text.hasPrefix("/"), slashDismissedFor != text else { return [] }
+        let argument = SlashPalette.argument(text)?.trimmingCharacters(in: .whitespaces) ?? ""
+
+        switch SlashPalette.word(text) {
+        case "model" where !SlashPalette.isTypingCommand(text):
+            return models
+                .filter { argument.isEmpty || "\($0.provider)/\($0.id)".localizedCaseInsensitiveContains(argument) }
+                .map {
+                    SlashEntry(
+                        id: "model:\($0.provider)/\($0.id)",
+                        title: "\($0.provider)/\($0.id)",
+                        detail: $0.name,
+                        badge: "model",
+                        payload: .model($0)
+                    )
+                }
+        case "thinking" where !SlashPalette.isTypingCommand(text):
+            return thinkingLevels
+                .filter { argument.isEmpty || $0.localizedCaseInsensitiveContains(argument) }
+                .map {
+                    SlashEntry(id: "thinking:\($0)", title: $0, detail: "", badge: "thinking", payload: .thinking($0))
+                }
+        default:
+            guard SlashPalette.isTypingCommand(text) else { return [] }
+            return SlashPalette.filter(SlashPalette.local + remoteCommands, typed: text).map {
+                SlashEntry(
+                    id: $0.id,
+                    title: "/\($0.name)",
+                    detail: $0.summary,
+                    badge: $0.badge,
+                    payload: .command($0)
+                )
+            }
+        }
+    }
+
+    var isSlashPaletteVisible: Bool { !slashEntries.isEmpty }
+
+    func moveSlashSelection(_ delta: Int) {
+        let count = slashEntries.count
+        guard count > 0 else { return }
+        slashSelection = (slashSelection + delta + count) % count
+    }
+
+    func dismissSlashPalette() {
+        slashDismissedFor = composerText
+        slashSelection = 0
+    }
+
+    /// Runs the highlighted row. Returns false when the palette is not showing, so
+    /// the caller can submit the composer instead.
+    @discardableResult
+    func acceptSlashSelection() -> Bool {
+        let entries = slashEntries
+        guard !entries.isEmpty else { return false }
+        runSlash(entries[min(slashSelection, entries.count - 1)])
+        return true
+    }
+
+    func runSlash(_ entry: SlashEntry) {
+        slashSelection = 0
+        slashDismissedFor = nil
+        switch entry.payload {
+        case .model(let model):
+            composerText = ""
+            selectModel(model)
+        case .thinking(let level):
+            composerText = ""
+            selectThinkingLevel(level)
+        case .command(let command):
+            guard command.isLocal else {
+                // pi expands `/name args` itself, so hand the text over and let the
+                // user add arguments before pressing Return again.
+                composerText = "/\(command.name) "
+                return
+            }
+            composerText = ""
+            switch command.name {
+            case "model": composerText = "/model "
+            case "thinking": composerText = "/thinking "
+            case "compact": compactContext()
+            case "fork": loadForkOptions()
+            case "clone": cloneCurrentSession()
+            case "tree": loadSessionTree()
+            case "new": startNewSession()
+            case "copy": copyLastReply()
+            case "settings": showSettings = true
+            case "packages": showPackages = true
+            case "quit": quit()
+            default: break
+            }
+        }
+    }
+
+    private func copyLastReply() {
+        let text = messages.last { $0.role == .assistant }?.text ?? ""
+        guard !text.isEmpty else {
+            status = "No reply to copy"
+            return
+        }
+        copyToPasteboard(text)
+    }
+
+    private func quit() {
+        ChildProcessRegistry.terminateAll()
+        exit(0)
+    }
+
     var modelsByProvider: [(provider: String, models: [ModelOption])] {
         Dictionary(grouping: models, by: \.provider)
             .map { (provider: $0.key, models: $0.value.sorted { $0.name < $1.name }) }
@@ -833,6 +971,7 @@ final class AppStore: ObservableObject {
         }
         do {
             thinkingLevels = try await controller.thinkingLevels()
+            remoteCommands = (try? await controller.commands()) ?? []
         } catch {
             // Levels are cosmetic; keep whatever we had.
         }
