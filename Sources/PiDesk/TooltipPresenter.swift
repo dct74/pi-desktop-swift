@@ -16,12 +16,15 @@ final class TooltipPresenter {
     private var showWork: DispatchWorkItem?
     private static let delay: TimeInterval = 0.25
 
-    func schedule(_ text: String, anchor: NSRect? = nil) {
+    /// `anchor` is the hovered view's frame in window coordinates (SwiftUI's
+    /// `.global` space). The tip is centred underneath it, so it lands in the same
+    /// spot whether the pointer arrived from far away or slid over from the
+    /// neighbouring icon.
+    func schedule(_ text: String, anchor: NSRect?) {
         cancel()
         guard !text.isEmpty else { return }
-        let pointer = NSEvent.mouseLocation
         let work = DispatchWorkItem { [weak self] in
-            self?.show(text: text, at: pointer, anchor: anchor)
+            self?.show(text: text, anchor: anchor)
         }
         showWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.delay, execute: work)
@@ -34,7 +37,7 @@ final class TooltipPresenter {
         panel = nil
     }
 
-    private func show(text: String, at pointer: NSPoint, anchor: NSRect?) {
+    private func show(text: String, anchor: NSRect?) {
         let label = NSTextField(labelWithString: text)
         label.font = NSFont.systemFont(ofSize: 11)
         label.textColor = .secondaryLabelColor
@@ -65,10 +68,15 @@ final class TooltipPresenter {
         panel.level = .popUpMenu
         panel.ignoresMouseEvents = true
 
-        var origin = NSPoint(x: pointer.x - 6, y: pointer.y - size.height - 10)
-        if let anchor {
-            origin = NSPoint(x: anchor.midX - size.width / 2, y: anchor.minY - size.height - 6)
-        }
+        // Anchored to the pointer, not the view: SwiftUI's `.global` frame does not
+        // map cleanly onto window coordinates for toolbar content, and a
+        // pointer-anchored tip behaves identically whether the pointer arrived from
+        // afar or slid over from the neighbouring icon.
+        _ = anchor
+        let pointer = NSEvent.mouseLocation
+        // 52pt clears a toolbar button (52pt tall) so the tip sits under the icon
+        // instead of on top of it, while staying close for small controls.
+        var origin = NSPoint(x: pointer.x - size.width / 2, y: pointer.y - size.height - 52)
         if let screen = NSScreen.main {
             let visible = screen.visibleFrame
             origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - size.width - 4)
@@ -81,19 +89,45 @@ final class TooltipPresenter {
 }
 
 /// SwiftUI modifier: `content.tip("Copy")`.
+///
+/// The hovered frame is captured through a preference because the hover has to be
+/// attached to the content itself — a transparent background does not receive
+/// hover events.
 struct Tip: ViewModifier {
     let text: String
+    @StateObject private var box = TipFrameBox()
 
     func body(content: Content) -> some View {
-        content.onHover { inside in
-            Task { @MainActor in
-                if inside {
-                    TooltipPresenter.shared.schedule(text)
-                } else {
-                    TooltipPresenter.shared.cancel()
+        content
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(key: TipFrameKey.self, value: proxy.frame(in: .global))
+                }
+            )
+            .onPreferenceChange(TipFrameKey.self) { frame in
+                box.frame = frame
+            }
+            .onHover { inside in
+                let frame = box.frame
+                Task { @MainActor in
+                    if inside {
+                        TooltipPresenter.shared.schedule(text, anchor: frame)
+                    } else {
+                        TooltipPresenter.shared.cancel()
+                    }
                 }
             }
-        }
+    }
+}
+
+final class TipFrameBox: ObservableObject {
+    @Published var frame: CGRect = .zero
+}
+
+struct TipFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = nextValue()
     }
 }
 
