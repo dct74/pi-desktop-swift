@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 CONFIG="${1:-release}"
 APP_NAME="Pi Desk"
 BUNDLE_ID="dev.dct74.pidesk"
-VERSION="0.6.19"
+VERSION="0.6.20"
 
 echo "==> swift build -c $CONFIG"
 swift build -c "$CONFIG"

@@ -470,6 +470,7 @@ private struct UsageBar: View {
         HStack(spacing: 6) {
             Text(left)
                 .foregroundStyle(contextColor)
+
             Spacer(minLength: 8)
             if let cost = store.sessionCostText {
                 Text(cost)
@@ -484,7 +485,11 @@ private struct UsageBar: View {
         }
         .font(AppFont.ui(10.5))
         .lineLimit(1)
-        .padding(.horizontal, 12)
+        // 20pt, not the composer's 12pt: the model row's HStack adds its own inset for
+        // the borderless menu, and lining the first glyph up with the cpu icon needs
+        // the extra 8pt.
+        .padding(.leading, 20)
+        .padding(.trailing, 12)
         .padding(.top, 4)
         .padding(.bottom, 10)
         .tip(store.usageTooltip)
@@ -650,6 +655,7 @@ private struct ModelMenu: View {
                 systemImage: "cpu"
             )
             .font(AppFont.ui(10.5))
+
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
