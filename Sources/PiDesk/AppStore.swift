@@ -123,6 +123,12 @@ final class AppStore: ObservableObject {
 
     var piBinary: PiBinary? { controller?.binary }
 
+    /// Called on quit: stop the pi runtime so no orphan holds the session.
+    func shutdown() {
+        controller?.stop()
+        controller = nil
+    }
+
     func bootstrap() {
         guard controller == nil else { return }
         phase = .starting

@@ -37,11 +37,15 @@ enum PiDeskMain {
         // The window-frame rewrite dropped this call once: without a main menu
         // macOS shows no menu bar at all (no Cmd-Q, no Settings, no Edit menu).
         installMainMenu(store: store)
+        installQuitMonitor(onForceQuit: { store.shutdown() })
         if (NSApp.mainMenu?.items.count ?? 0) < 3 {
             NSLog("PiDesk: main menu was not installed — menu bar will be missing")
         }
 
-        let delegate = AppDelegate(onReady: { store.bootstrap() })
+        let delegate = AppDelegate(
+            onReady: { store.bootstrap() },
+            onShutdown: { store.shutdown() }
+        )
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
         app.run()
@@ -100,11 +104,40 @@ final class MenuActions: NSObject {
     @objc func newSession() { store?.startNewSession() }
 }
 
+/// A SwiftUI sheet is its own window and swallows the ⌘Q key equivalent, so the
+/// app menu's Quit never fires while one is open (Settings, fork, preview,
+/// extension dialog). Handle it directly.
+@MainActor
+func installQuitMonitor(onForceQuit: @escaping () -> Void) {
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        let isQuit = event.modifierFlags.contains(.command)
+            && event.charactersIgnoringModifiers?.lowercased() == "q"
+        guard isQuit else { return event }
+
+        NSApp.terminate(nil)
+        // A key SwiftUI sheet swallows the termination request, so make sure the
+        // process really goes away — and stop pi first so no orphan keeps the
+        // session lock.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            onForceQuit()
+            exit(0)
+        }
+        return nil
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let onReady: () -> Void
+    private let onShutdown: () -> Void
 
-    init(onReady: @escaping () -> Void) {
+    init(onReady: @escaping () -> Void, onShutdown: @escaping () -> Void = {}) {
         self.onReady = onReady
+        self.onShutdown = onShutdown
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Stop the pi child too, otherwise it lingers and keeps the session lock.
+        onShutdown()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
