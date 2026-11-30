@@ -270,6 +270,38 @@ final class AppStore: ObservableObject {
         previewFile = FilePreview.load(path: expanded)
     }
 
+    // MARK: - Sidebar actions
+
+    func copyToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        status = text.count > 60 ? "Copied" : "Copied: \(text)"
+    }
+
+    /// Deleting a session removes the JSONL file; confirmed via a modal alert.
+    func confirmDelete(_ session: SessionSummary) {
+        let alert = NSAlert()
+        alert.messageText = "Delete this session?"
+        alert.informativeText = "\(session.title)\n\n\(session.path.path)\n\nThe transcript file is removed from disk. This cannot be undone."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        do {
+            try FileManager.default.removeItem(at: session.path)
+            if currentSessionPath == session.path {
+                currentSessionPath = nil
+                selectedSessionPath = nil
+                messages = []
+            }
+            sessions.removeAll { $0.path == session.path }
+            status = "Deleted \(session.title)"
+        } catch {
+            status = "Could not delete session: \(error.localizedDescription)"
+        }
+    }
+
     func statusLine() -> String {
         let entries = statusEntries.values.filter { !$0.isEmpty }
         return entries.isEmpty ? status : "\(status) · \(entries.joined(separator: " · "))"

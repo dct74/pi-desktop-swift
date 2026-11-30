@@ -65,6 +65,9 @@ private struct SessionSidebar: View {
                             ForEach(group.sessions) { session in
                                 SessionRow(session: session)
                                     .tag(Optional(session.path))
+                                    .contextMenu {
+                                        SessionContextMenu(store: store, session: session)
+                                    }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
@@ -76,6 +79,8 @@ private struct SessionSidebar: View {
                     }
                 }
                 .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                .background(Color(nsColor: .windowBackgroundColor))
             }
         }
         .toolbar {
@@ -126,6 +131,11 @@ private struct SessionRow: View {
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .background(alignment: .topLeading) {
+            // Zero-size probe: its superview chain leads to the List's NSScrollView.
+            ThemedScrollArea(background: .windowBackgroundColor, knob: NSColor.tertiaryLabelColor)
+                .frame(width: 0, height: 0)
+        }
     }
 }
 
@@ -227,7 +237,12 @@ private struct MessageList: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
+            .overlay(alignment: .topLeading) {
+                ThemedScrollArea(background: .textBackgroundColor, knob: NSColor.tertiaryLabelColor)
+                    .frame(width: 0, height: 0)
+            }
         }
+        .background(Color(nsColor: .textBackgroundColor))
     }
 }
 
@@ -697,5 +712,39 @@ struct FilePreviewSheet: View {
             }
         }
         .frame(width: 780, height: 560)
+    }
+}
+
+/// Right-click menu for a session row.
+struct SessionContextMenu: View {
+    @ObservedObject var store: AppStore
+    let session: SessionSummary
+
+    var body: some View {
+        Button("Open") {
+            store.selectedSessionPath = session.path
+            Task { await store.open(session: session) }
+        }
+        Divider()
+        Button("Copy session path") {
+            store.copyToPasteboard(session.path.path)
+        }
+        Button("Copy session ID") {
+            store.copyToPasteboard(session.id)
+        }
+        Button("Reveal in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([session.path])
+        }
+        Button("Open project folder") {
+            NSWorkspace.shared.open(URL(fileURLWithPath: session.cwd))
+        }
+        Divider()
+        Button("Reload list") {
+            store.refreshSessions()
+        }
+        Divider()
+        Button("Delete session…") {
+            store.confirmDelete(session)
+        }
     }
 }

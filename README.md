@@ -84,6 +84,16 @@ scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
   shown as status, everything else is declined so extensions never hang).
 - `get_messages` returns the whole transcript; Pi Desk renders the last 200 rows for now.
 
+## Sidebar
+
+Session rows have a right-click menu: open, copy the session path or id, reveal
+in Finder, open the project folder, reload the list, and delete the session file
+(with a confirmation).
+
+Scroll views use a themed scroller: the track is painted in the container's own
+background colour (so the strip blends in), the knob contrasts, and the scroller
+only appears while you are scrolling and fades out 0.9s after the last event.
+
 ## Shortcuts
 
 | | |
