@@ -71,3 +71,38 @@ struct RemoteCommandTests {
         #expect(commands.allSatisfy { !$0.isLocal })
     }
 }
+
+@Suite("slash command arguments")
+struct SlashArgumentTests {
+    private let models = [
+        ModelOption(provider: "deepseek", id: "deepseek-v4-flash", name: "DeepSeek V4 Flash",
+                    hasReasoning: false, contextWindow: 1_000_000),
+        ModelOption(provider: "anthropic", id: "claude-sonnet-4", name: "Sonnet",
+                    hasReasoning: true, contextWindow: 200_000),
+    ]
+
+    @Test("a model is matched by provider/id, then id, then name")
+    func matchModel() {
+        #expect(SlashPalette.matchModel("anthropic/claude-sonnet-4", in: models)?.id == "claude-sonnet-4")
+        #expect(SlashPalette.matchModel("deepseek-v4-flash", in: models)?.provider == "deepseek")
+        #expect(SlashPalette.matchModel("sonnet", in: models)?.id == "claude-sonnet-4")
+        #expect(SlashPalette.matchModel("ANTHROPIC/CLAUDE-SONNET-4", in: models)?.id == "claude-sonnet-4")
+        #expect(SlashPalette.matchModel("nope", in: models) == nil)
+        #expect(SlashPalette.matchModel("   ", in: models) == nil)
+    }
+
+    @Test("thinking levels match case-insensitively")
+    func matchLevel() {
+        #expect(SlashPalette.matchLevel("High", in: ["off", "low", "high"]) == "high")
+        #expect(SlashPalette.matchLevel("max", in: ["off", "low", "high"]) == nil)
+        #expect(SlashPalette.matchLevel("", in: ["off"]) == nil)
+    }
+
+    @Test("typed command lines split into the word and its argument")
+    func splitsTypedLine() {
+        let text = "/model anthropic/claude-sonnet-4"
+        #expect(SlashPalette.word(text) == "model")
+        #expect(SlashPalette.argument(text) == "anthropic/claude-sonnet-4")
+        #expect(SlashPalette.local.contains { $0.name == SlashPalette.word(text) })
+    }
+}

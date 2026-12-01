@@ -295,6 +295,10 @@ final class AppStore: ObservableObject {
 
     func send() {
         let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `/model deepseek-v4` and friends must never reach pi as a chat message:
+        // the RPC prompt path has no notion of slash commands, so it would start a
+        // run on the literal text and sit there "working".
+        if runSlashCommandLine(text) { return }
         guard let controller else { return }
         let hasContent = !text.isEmpty || !pendingFiles.isEmpty || !pendingImages.isEmpty
         guard hasContent else { return }
@@ -779,21 +783,56 @@ final class AppStore: ObservableObject {
                 return
             }
             composerText = ""
-            switch command.name {
-            case "model": composerText = "/model "
-            case "thinking": composerText = "/thinking "
-            case "compact": compactContext()
-            case "fork": loadForkOptions()
-            case "clone": cloneCurrentSession()
-            case "tree": loadSessionTree()
-            case "new": startNewSession()
-            case "copy": copyLastReply()
-            case "settings": showSettings = true
-            case "packages": showPackages = true
-            case "quit": quit()
-            default: break
-            }
+            performLocal(command.name)
         }
+    }
+
+    /// Actions Pi Desk performs itself, shared by the palette and typed commands.
+    private func performLocal(_ name: String) {
+        switch name {
+        case "model": composerText = "/model "
+        case "thinking": composerText = "/thinking "
+        case "compact": compactContext()
+        case "fork": loadForkOptions()
+        case "clone": cloneCurrentSession()
+        case "tree": loadSessionTree()
+        case "new": startNewSession()
+        case "copy": copyLastReply()
+        case "settings": showSettings = true
+        case "packages": showPackages = true
+        case "quit": quit()
+        default: break
+        }
+    }
+
+    /// Runs `/name args` typed into the composer. Returns true when the text was one of
+    /// Pi Desk's own commands and has been consumed.
+    private func runSlashCommandLine(_ text: String) -> Bool {
+        guard text.hasPrefix("/") else { return false }
+        let word = SlashPalette.word(text)
+        guard SlashPalette.local.contains(where: { $0.name == word }) else { return false }
+        let argument = (SlashPalette.argument(text) ?? "").trimmingCharacters(in: .whitespaces)
+
+        switch word {
+        case "model" where !argument.isEmpty:
+            composerText = ""
+            guard let model = SlashPalette.matchModel(argument, in: models) else {
+                status = "No model matching “\(argument)” — type /model to pick one"
+                return true
+            }
+            selectModel(model)
+        case "thinking" where !argument.isEmpty:
+            composerText = ""
+            guard let level = SlashPalette.matchLevel(argument, in: thinkingLevels) else {
+                status = "No thinking level “\(argument)” — type /thinking to pick one"
+                return true
+            }
+            selectThinkingLevel(level)
+        default:
+            composerText = ""
+            performLocal(word)
+        }
+        return true
     }
 
     private func copyLastReply() {

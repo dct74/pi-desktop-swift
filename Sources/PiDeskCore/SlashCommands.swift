@@ -72,6 +72,22 @@ public enum SlashPalette {
         return body.prefix { !$0.isWhitespace }.lowercased()
     }
 
+    /// Resolves `/model <arg>`: `provider/id`, then `id`, then the display name.
+    public static func matchModel(_ argument: String, in models: [ModelOption]) -> ModelOption? {
+        let query = argument.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !query.isEmpty else { return nil }
+        return models.first { "\($0.provider)/\($0.id)".lowercased() == query }
+            ?? models.first { $0.id.lowercased() == query }
+            ?? models.first { $0.name.lowercased() == query }
+    }
+
+    /// Resolves `/thinking <arg>` against the levels pi reports.
+    public static func matchLevel(_ argument: String, in levels: [String]) -> String? {
+        let query = argument.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !query.isEmpty else { return nil }
+        return levels.first { $0.lowercased() == query }
+    }
+
     /// Case-insensitive prefix match on the name, then on the summary.
     public static func filter(_ commands: [SlashCommand], typed text: String) -> [SlashCommand] {
         let query = word(text)
