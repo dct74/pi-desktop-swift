@@ -182,7 +182,12 @@ struct MessageList: View {
                 ForEach(store.visibleRows) { row in
                     switch row {
                     case let .message(message):
-                        MessageRow(message: message, store: store)
+                        MessageRow(
+                            message: message,
+                            store: store,
+                            isThinkingExpanded: store.expandedThinking.contains(message.id),
+                            onToggleThinking: { store.toggleThinking(message.id) }
+                        )
                     case let .workflow(workflow):
                         WorkflowCard(
                             workflow: workflow,
@@ -236,7 +241,12 @@ struct MessageList: View {
 
 struct MessageRow: View {
     let message: ChatMessage
-    @ObservedObject var store: AppStore
+    /// Deliberately unobserved. The list above observes the store and hands down the two
+    /// pieces of state this row reads, so a streaming delta or a sidebar hover no longer
+    /// re-renders every visible row.
+    let store: AppStore
+    var isThinkingExpanded = false
+    var onToggleThinking: () -> Void = {}
     var isStreaming = false
 
     var body: some View {
@@ -250,8 +260,8 @@ struct MessageRow: View {
             if !message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ThinkingView(
                     text: message.thinking,
-                    isExpanded: store.expandedThinking.contains(message.id),
-                    onToggle: { store.toggleThinking(message.id) }
+                    isExpanded: isThinkingExpanded,
+                    onToggle: onToggleThinking
                 )
             }
             if !message.text.isEmpty {
