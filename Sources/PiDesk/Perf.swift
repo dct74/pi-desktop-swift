@@ -1,70 +1,83 @@
 import Foundation
 
-/// Timestamped milestones (`PiDeskPerf: …`) for the launch and quit paths.
+/// Timestamped milestones for the launch and quit paths, appended to
+/// `~/Library/Logs/PiDesk/perf.log` as `<epoch-seconds> <label>`.
 ///
-/// Enabled with `PI_DESK_PERF=1`; it then also appends to `~/Library/Logs/PiDesk/perf.log`
-/// so a quit can be inspected after the process is gone. Silent otherwise.
+/// Always on: the log is a handful of lines per launch, and the interesting failures only
+/// happen on a normally launched copy — asking someone to relaunch from a terminal changes
+/// the very thing under test. The file is reset when it grows past 256 KB.
 enum Perf {
-    private static let enabled = ProcessInfo.processInfo.environment["PI_DESK_PERF"] == "1"
     private static var start = DispatchTime.now().uptimeNanoseconds
+    private static var path = ""
 
-    /// Call before anything else so the first mark reads from process start.
     static func begin() {
         start = DispatchTime.now().uptimeNanoseconds
-    }
-    private static let lock = NSLock()
-
-    static func mark(_ label: String) {
-        guard enabled else { return }
-        let now = DispatchTime.now().uptimeNanoseconds
-        let ms = now > start ? Double(now - start) / 1_000_000 : 0
-        let line = String(format: "%.0fms %@", ms, label)
-        NSLog("PiDeskPerf: %@", line)
-        append(line)
-    }
-
-    /// Resolved once at startup: `NSHomeDirectory()` takes Foundation locks that a
-    /// thread can end up waiting on while the main thread is inside `exit()`.
-    private static var rawPath: String = ""
-    private static let rawLock = NSLock()
-
-    static func prepareRawPath() {
-        rawLock.lock()
-        rawPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/PiDesk/perf.log")
-        rawLock.unlock()
-    }
-
-    /// Lock-free, Foundation-free mark for the quit path.
-    static func raw(_ label: String) {
-        guard enabled else { return }
-        rawLock.lock()
-        let path = rawPath
-        rawLock.unlock()
-        guard !path.isEmpty else { return }
-        let now = DispatchTime.now().uptimeNanoseconds
-        let ms = now > start ? Double(now - start) / 1_000_000 : 0
-        let line = String(format: "%.0fms %@\n", ms, label)
-        let fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
-        if fd >= 0 {
-            _ = line.withCString { write(fd, $0, strlen($0)) }
-            close(fd)
-        }
-    }
-
-    private static func append(_ line: String) {
         let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Logs/PiDesk")
-        let url = dir.appendingPathComponent("perf.log")
-        lock.lock()
-        defer { lock.unlock() }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard let data = (line + "\n").data(using: .utf8) else { return }
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(data)
-            try? handle.synchronize()
-            try? handle.close()
-        } else {
-            try? data.write(to: url)
+        let url = dir.appendingPathComponent("perf.log")
+        if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int, size > 256 * 1024 {
+            try? FileManager.default.removeItem(at: url)
         }
+        path = url.path
+    }
+
+    /// Anything that takes a Foundation call is fine here; the quit path uses `raw`.
+    static func mark(_ label: String) {
+        NSLog("PiDeskPerf: %@", label)
+        raw(label)
+    }
+
+    /// Lock-free, Foundation-free. Used on the quit path, where Foundation calls can block
+    /// behind the main thread.
+    static func raw(_ label: String) {
+        guard !path.isEmpty else { return }
+        var ts = timeval()
+        gettimeofday(&ts, nil)
+        let now = DispatchTime.now().uptimeNanoseconds
+        let elapsed = now > start ? Double(now - start) / 1_000_000 : 0
+        let line = String(format: "%.3f +%.0fms %@\n", Double(ts.tv_sec) + Double(ts.tv_usec) / 1_000_000, elapsed, label)
+        let fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+        guard fd >= 0 else { return }
+        _ = line.withCString { write(fd, $0, strlen($0)) }
+        close(fd)
+    }
+
+    /// Logs whenever the main thread is unresponsive for longer than 200 ms — the usual
+    /// reason a key press looks like it was ignored.
+    static func startMainThreadWatchdog() {
+        let thread = Thread {
+            while true {
+                Thread.sleep(forTimeInterval: 0.25)
+                let sent = DispatchTime.now().uptimeNanoseconds
+                DispatchQueue.main.async {
+                    let waited = Double(DispatchTime.now().uptimeNanoseconds &- sent) / 1_000_000
+                    if waited > 200 {
+                        raw(String(format: "main.blocked %.0fms", waited))
+                    }
+                }
+            }
+        }
+        thread.start()
+    }
+
+    /// Where the app came from — a terminal launch and a Finder launch differ in ways that
+    /// matter for quitting (parent process, inherited environment, stdio).
+    static func logLaunchContext() {
+        let parentPID = getppid()
+        var name = "?"
+        var buffer = [CChar](repeating: 0, count: 4096)
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, parentPID]
+        var size = buffer.count
+        if sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 {
+            // procargs2 starts with argc, then the executable path.
+            let bytes = buffer.map { UInt8(bitPattern: $0) }
+            let start = MemoryLayout<Int32>.size
+            if let end = bytes[start...].firstIndex(of: 0) {
+                name = String(decoding: bytes[start..<end], as: UTF8.self)
+            }
+        }
+        let tty = isatty(STDERR_FILENO) == 1 ? "yes" : "no"
+        let args = CommandLine.arguments.dropFirst().joined(separator: " ")
+        mark("launch ppid=\(parentPID)(\(name)) tty=\(tty) args=[\(args)] cwd=\(FileManager.default.currentDirectoryPath)")
     }
 }

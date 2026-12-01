@@ -6,8 +6,9 @@ import SwiftUI
 enum PiDeskMain {
     static func run() {
         Perf.begin()
-        Perf.prepareRawPath()
         Perf.mark("run.enter")
+        Perf.logLaunchContext()
+        Perf.startMainThreadWatchdog()
         // AppKit waits 1s before showing a tooltip by default; this makes the
         // .help() tips appear almost immediately.
         UserDefaults.standard.set(150, forKey: "NSInitialToolTipDelay")
@@ -174,17 +175,18 @@ private var isTerminating = false
 func performFastQuit() {
     guard !isTerminating else { return }
     isTerminating = true
-    Perf.raw("quit begin")
-    MenuActions.shared.store?.flushPendingWrites()
+    let store = MenuActions.shared.store
+    Perf.raw("quit.begin rows=\(store?.visibleRows.count ?? -1) streaming=\(store?.isStreaming == true ? 1 : 0)")
+    store?.flushPendingWrites()
+    Perf.raw("quit.flushed")
 
     for pid in ChildProcessRegistry.snapshot() { kill(pid, SIGTERM) }
     ChildProcessRegistry.terminateAll()
-    Perf.raw("children signalled")
+    Perf.raw("quit.children")
 
     // Preferences and the window frame are written asynchronously.
     UserDefaults.standard.synchronize()
-    Perf.raw("defaults flushed")
-
+    Perf.raw("quit.defaults")
     _exit(0)
 }
 
@@ -248,12 +250,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldSaveSecureApplicationState(_ app: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Perf.mark("shouldTerminate")
+        Perf.raw("appkit.shouldTerminate")
         return .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        Perf.mark("willTerminate")
+        Perf.raw("appkit.willTerminate")
         // Stop the pi child too, otherwise it lingers and keeps the session lock.
         onShutdown()
     }

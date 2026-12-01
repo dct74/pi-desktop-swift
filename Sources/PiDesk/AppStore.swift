@@ -59,6 +59,7 @@ final class AppStore: ObservableObject {
     /// lot of wheel scrolling afterwards. This repeats the request until the scroll view
     /// reports the bottom, without assuming a row or screen count.
     func settleTranscriptAtBottom() {
+        Perf.raw("settle.start")
         settleTask?.cancel()
         settleTask = Task { @MainActor in
             var previousOrigin: CGFloat = -1
@@ -78,7 +79,10 @@ final class AppStore: ObservableObject {
                 let heightSettled = abs(state.maxY - previousHeight) < 1
                 if heightSettled, TranscriptProbe.shared.isAtBottom {
                     stableChecks += 1
-                    if stableChecks >= 3 { return }
+                    if stableChecks >= 3 {
+                        Perf.raw("settle.end")
+                        return
+                    }
                 } else {
                     stableChecks = 0
                     // The user scrolled up, or nothing moved at all: stop poking the
