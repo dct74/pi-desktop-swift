@@ -495,7 +495,14 @@ final class AppStore: ObservableObject {
             // Shown in the transcript as well: a one-line status would truncate the
             // multi-line output commands like /skill-hub produce.
             status = message
-            notices.append(Notice(text: message, level: level))
+            // Repeating the same line every turn buries the transcript: an extension that
+            // notifies on `agent_end` produced a column of identical rows. Keep the last
+            // one and refresh it instead.
+            if let last = notices.last, last.text == message, last.level == level {
+                notices[notices.count - 1] = Notice(text: message, level: level)
+            } else {
+                notices.append(Notice(text: message, level: level))
+            }
             if notices.count > 40 { notices.removeFirst(notices.count - 40) }
 
         case let .status(text):
