@@ -1,4 +1,5 @@
 import AppKit
+import PiDeskCore
 
 /// Holds the transcript's scroll view so the app can tell whether it is at the end.
 ///
@@ -21,10 +22,8 @@ final class TranscriptProbe {
         return (clip.bounds.origin.y, max(0, document.frame.height - clip.bounds.height))
     }
 
-    /// Tolerance covers the content's bottom padding: `scrollTo` anchors the sentinel,
-    /// not the document edge, so the clip stops a few points early.
     var isAtBottom: Bool {
         guard let state else { return false }
-        return state.origin >= state.maxY - 40
+        return ScrollSettle.isAtBottom(origin: state.origin, maxY: state.maxY)
     }
 }

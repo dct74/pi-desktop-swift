@@ -69,10 +69,19 @@ Sources/PiDeskCore            # no UI imports, unit tested
   PiDiscovery.swift           # env overrides → PATH → Homebrew/npm prefixes
   RpcClient.swift             # `pi --mode rpc` process, JSONL framing, request/response
   PiSessionController.swift   # command wrappers + event stream → PiSessionEvent
+  DeltaCoalescer.swift        # batches streamed text before it reaches the UI
   SessionStore.swift          # ~/.pi/agent/sessions scan, header parse, (path,size,mtime) cache
-  Models.swift                # message parsing into rows
+  ScrollSettle.swift          # pure geometry: is the transcript settled at its end?
+  SlashCommands.swift         # `/command` matching for the composer palette
+  DeepSeekMetering.swift      # CNY pricing, peak hours, account balance
+  Models.swift, Timeline.swift, Markdown.swift, ProtocolModels.swift, ExtensionUI.swift …
 Sources/PiDesk                # SwiftUI app + headless self test
-Tests/PiDeskTests             # swift-testing suites
+  AppStore.swift              # state + lifecycle; the rest are `AppStore+*.swift` by topic
+  ContentView.swift           # NavigationSplitView; SessionSidebar/ChatPane/Composer/Dialogs
+  PiDeskMain.swift            # window, menu bar, quit path, palette keys
+  TranscriptProbe.swift       # reads the transcript's scroll position (never moves it)
+  ThemedScrollArea.swift      # scroller styling
+Tests/PiDeskTests             # swift-testing suites (118)
 scripts/build-app.sh          # binary → .app bundle + ad-hoc codesign
 ```
 

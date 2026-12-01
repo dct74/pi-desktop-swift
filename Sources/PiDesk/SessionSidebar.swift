@@ -1,0 +1,238 @@
+import SwiftUI
+import PiDeskCore
+
+struct SessionSidebar: View {
+    @ObservedObject var store: AppStore
+
+    private var grouped: [(project: String, sessions: [SessionSummary])] {
+        let grouped = Dictionary(grouping: store.sessions) { $0.projectName }
+        return grouped
+            // Ties on `modified` are common (several sessions written in the same
+            // second). Without a tiebreaker the order changes between renders, so the
+            // row under the pointer and the row that ends up highlighted disagree.
+            .map {
+                (project: $0.key, sessions: $0.value.sorted {
+                    $0.modified == $1.modified ? $0.path.path < $1.path.path : $0.modified > $1.modified
+                })
+            }
+            .sorted { $0.project == $1.project ? false : $0.project < $1.project }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if store.sessions.isEmpty {
+                ContentUnavailableView("No sessions yet", systemImage: "tray", description: Text("Sessions from the terminal CLI appear here."))
+            } else {
+                List {
+                    ForEach(grouped, id: \.project) { group in
+                        Section(group.project) {
+                            ForEach(group.sessions) { session in
+                                SessionRow(session: session, store: store)
+                                    .contextMenu {
+                                        SessionContextMenu(store: store, session: session)
+                                    }
+                                    .listRowInsets(EdgeInsets())
+                                    // The row background covers the full row width, insets
+                                    // included, so the tint reaches the divider.
+                                    .listRowBackground(SessionRowBackground(
+                                        isSelected: store.selectedSessionPath == session.path,
+                                        isHovering: store.hoveredSessionPath == session.path
+                                    ))
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        store.selectedSessionPath = session.path
+                                        Task { await store.open(session: session) }
+                                    }
+                                    .onHover { inside in
+                                        if inside {
+                                            store.hoveredSessionPath = session.path
+                                        } else if store.hoveredSessionPath == session.path {
+                                            store.hoveredSessionPath = nil
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+                .background(Color(nsColor: .windowBackgroundColor))
+            }
+        }
+    }
+}
+
+/// Painted by the List as the row background: spans the whole row, insets included.
+struct SessionRowBackground: View {
+    let isSelected: Bool
+    let isHovering: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(isSelected
+                ? Color.accentColor.opacity(0.20)
+                : (isHovering ? Color.primary.opacity(0.08) : Color.clear))
+    }
+}
+
+struct SessionRow: View {
+    let session: SessionSummary
+    @ObservedObject var store: AppStore
+
+    private var isSelected: Bool { store.selectedSessionPath == session.path }
+    private var isHovering: Bool { store.hoveredSessionPath == session.path }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(session.title)
+                .lineLimit(1)
+                .font(AppFont.ui(12.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.accentColor : .primary)
+            Text(session.modified, format: .relative(presentation: .named))
+                .font(AppFont.ui(10.5))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .background(alignment: .topLeading) {
+            // Zero-size probe: its superview chain leads to the List's NSScrollView, so
+            // the sidebar keeps the themed scroller (the track is painted in the window
+            // background instead of the system's translucent strip).
+            ThemedScrollArea(background: .windowBackgroundColor, knob: NSColor.tertiaryLabelColor)
+                .frame(width: 0, height: 0)
+        }
+    }
+}
+
+/// Right-click menu for a session row.
+struct SessionContextMenu: View {
+    @ObservedObject var store: AppStore
+    let session: SessionSummary
+
+    var body: some View {
+        Button("Open") {
+            store.selectedSessionPath = session.path
+            Task { await store.open(session: session) }
+        }
+        Button("Rename…") {
+            store.rename(session)
+        }
+        Button("Fork from message…") {
+            store.forkFromSession(session)
+        }
+        Divider()
+        Button("Copy session path") {
+            store.copyToPasteboard(session.path.path)
+        }
+        Button("Copy session ID") {
+            store.copyToPasteboard(session.id)
+        }
+        Button("Reveal in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([session.path])
+        }
+        Button("Open project folder") {
+            NSWorkspace.shared.open(URL(fileURLWithPath: session.cwd))
+        }
+        Divider()
+        Button("Reload list") {
+            store.refreshSessions()
+        }
+        Divider()
+        Button("Delete session…") {
+            store.confirmDelete(session)
+        }
+    }
+}
+
+struct SessionTreeSheet: View {
+    @ObservedObject var store: AppStore
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Session tree").font(AppFont.ui(13, weight: .semibold))
+                Spacer()
+                Button("Reload") { store.loadSessionTree() }
+                Button("Done") { isPresented = false }
+            }
+            .padding(12)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    if store.treeRows.isEmpty {
+                        Text("No entries yet.").foregroundStyle(.secondary).padding(12)
+                    }
+                    ForEach(store.treeRows) { row in
+                        HStack(spacing: 6) {
+                            // Linear sessions chain thousands of entries deep; keep the
+                            // indentation readable and print the real depth instead.
+                            Text(String(repeating: "  ", count: min(row.depth, 12)))
+                            if row.depth > 12 {
+                                Text("#\(row.depth)")
+                                    .font(AppFont.mono(9))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Text(row.isLeaf ? "●" : "○")
+                                .foregroundStyle(row.isLeaf ? Color.accentColor : .secondary)
+                                .font(AppFont.ui(8))
+                            Text(row.label)
+                                .font(AppFont.mono(11))
+                                .foregroundStyle(row.isLeaf ? .primary : .secondary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 2)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+        }
+        .frame(width: 620, height: 460)
+    }
+}
+
+struct ForkSheet: View {
+    @ObservedObject var store: AppStore
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Fork from a message").font(AppFont.ui(13, weight: .semibold))
+                Spacer()
+                Button("Cancel") { isPresented = false }
+            }
+            .padding(12)
+            Divider()
+            if store.forkOptions.isEmpty {
+                Text("No user messages to fork from yet.")
+                    .foregroundStyle(.secondary)
+                    .padding(16)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(store.forkOptions) { option in
+                            Button {
+                                isPresented = false
+                                store.fork(from: option)
+                            } label: {
+                                Text(option.text)
+                                    .font(AppFont.ui(11.5))
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: 620, height: 420)
+    }
+}
