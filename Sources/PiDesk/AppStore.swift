@@ -328,6 +328,10 @@ final class AppStore: ObservableObject {
                 } else {
                     try await controller.sendPrompt(composed, images: images)
                 }
+                // Extension commands and prompt templates resolve without an agent
+                // run, so no `agent_finished` ever arrives and the optimistic
+                // "working" state would stick forever. Re-read what pi actually says.
+                if isStreaming { await refreshState() }
             } catch {
                 isStreaming = false
                 status = error.localizedDescription
