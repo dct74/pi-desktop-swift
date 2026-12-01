@@ -43,6 +43,7 @@ struct SessionSidebar: View {
                                         store.selectedSessionPath = session.path
                                         Task { await store.open(session: session) }
                                     }
+                                    .pointerCursor()
                                     .onHover { inside in
                                         if inside {
                                             store.hoveredSessionPath = session.path

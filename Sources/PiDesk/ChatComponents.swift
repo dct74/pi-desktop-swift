@@ -151,6 +151,7 @@ struct ToolCallRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerCursor()
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
 
@@ -165,6 +166,7 @@ struct ToolCallRow: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(Color.accentColor)
+                        .pointerCursor()
                     }
                     CodeBlockView(language: nil, code: call.arguments, identifier: "args-\(call.id)", store: store)
                     if let result = call.result, !result.isEmpty {
