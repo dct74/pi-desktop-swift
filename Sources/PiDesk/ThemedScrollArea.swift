@@ -43,7 +43,7 @@ struct ThemedScrollArea: NSViewRepresentable {
         }
 
         func apply() {
-            guard let scrollView = enclosingScrollView() else { return }
+            guard !styled, let scrollView = enclosingScrollView() else { return }
             ScrollStyler.apply(to: scrollView, background: background, knob: knob)
             onResolve?(scrollView)
             styled = true
@@ -62,10 +62,20 @@ struct ThemedScrollArea: NSViewRepresentable {
 
 enum ScrollStyler {
     private static var reported = Set<ObjectIdentifier>()
+    /// Scroll views already configured; SwiftUI asks on every update and re-writing the
+    /// scroller properties makes the knob flicker.
+    private static var styled = Set<ObjectIdentifier>()
 
     static func apply(to scrollView: NSScrollView, background: NSColor, knob: NSColor) {
-        if reported.insert(ObjectIdentifier(scrollView)).inserted {
+        let identity = ObjectIdentifier(scrollView)
+        if reported.insert(identity).inserted {
             NSLog("PiDesk: themed scroll area applied to \(type(of: scrollView))")
+        }
+        // Only touch the scroll view's configuration the first time: assigning these on
+        // every SwiftUI update re-lays the scroller out and makes it blink mid-scroll.
+        guard styled.insert(identity).inserted else {
+            (scrollView.verticalScroller as? ThemedScroller)?.attach(to: scrollView)
+            return
         }
         scrollView.scrollerStyle = .legacy
         // Transparent strip: whatever the container paints (solid colour or a
@@ -154,7 +164,9 @@ final class ThemedScroller: NSScroller {
 
     private func revealKnob() {
         hideWorkItem?.cancel()
-        animateKnob(to: 1)
+        // Restarting the 60 fps timer for every scroll notification redrew the scroller
+        // dozens of times a second; when it is already visible only the deadline matters.
+        if knobAlpha < 1 { animateKnob(to: 1) }
         let work = DispatchWorkItem { [weak self] in
             self?.animateKnob(to: 0)
         }
@@ -182,8 +194,11 @@ final class ThemedScroller: NSScroller {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // No track fill: the scroll view is transparent, so the container's own
-        // background shows through and the strip matches by construction.
+        // Fill the strip ourselves instead of relying on what is behind it: with a
+        // transparent scroller every scroll redraw exposed the view underneath, which
+        // flickers while the content moves. The colour is the container's own.
+        trackColor.setFill()
+        dirtyRect.fill()
         drawKnob()
     }
 
