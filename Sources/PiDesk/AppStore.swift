@@ -11,6 +11,8 @@ final class AppStore: ObservableObject {
         case failed(String)
     }
 
+    /// Row under the pointer in the sidebar (views are stateless here: no @State).
+    @Published var hoveredSessionPath: URL?
     @Published private(set) var sessions: [SessionSummary] = []
     @Published private(set) var messages: [ChatMessage] = []
     /// How many timeline rows are rendered; grows by `pageSize` when the top is reached.
@@ -329,7 +331,9 @@ final class AppStore: ObservableObject {
         let wasStreaming = isStreaming
         if !wasStreaming { isStreaming = true }
         streamingText = ""
-        messages.append(ChatMessage(id: "local-\(UUID().uuidString)", role: .user, text: composed))
+        // Through setMessages: `rows` is the cached timeline the list renders, so a
+        // bare append would stay invisible until the transcript reloaded.
+        setMessages(messages + [ChatMessage(id: "local-\(UUID().uuidString)", role: .user, text: composed)])
 
         let steer = sendAsSteer
         Task {

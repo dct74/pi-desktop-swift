@@ -11,11 +11,14 @@ import SwiftUI
 struct ThemedScrollArea: NSViewRepresentable {
     let background: NSColor
     let knob: NSColor
+    /// Called with the enclosing scroll view once it exists.
+    var onResolve: ((NSScrollView) -> Void)?
 
     func makeNSView(context: Context) -> NSView {
         let view = ProbeView()
         view.background = background
         view.knob = knob
+        view.onResolve = onResolve
         return view
     }
 
@@ -23,12 +26,14 @@ struct ThemedScrollArea: NSViewRepresentable {
         guard let probe = nsView as? ProbeView else { return }
         probe.background = background
         probe.knob = knob
+        probe.onResolve = onResolve
         probe.apply()
     }
 
     final class ProbeView: NSView {
         var background: NSColor = .windowBackgroundColor
         var knob: NSColor = .tertiaryLabelColor
+        var onResolve: ((NSScrollView) -> Void)?
         private var styled = false
 
         override func viewDidMoveToWindow() {
@@ -40,6 +45,7 @@ struct ThemedScrollArea: NSViewRepresentable {
         func apply() {
             guard let scrollView = enclosingScrollView() else { return }
             ScrollStyler.apply(to: scrollView, background: background, knob: knob)
+            onResolve?(scrollView)
             styled = true
         }
 

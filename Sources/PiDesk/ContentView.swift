@@ -76,17 +76,20 @@ private struct SessionSidebar: View {
                     ForEach(grouped, id: \.project) { group in
                         Section(group.project) {
                             ForEach(group.sessions) { session in
-                                SessionRow(session: session)
-                                    .tag(Optional(session.path))
-                                    .contextMenu {
-                                        SessionContextMenu(store: store, session: session)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        store.selectedSessionPath = session.path
-                                        Task { await store.open(session: session) }
-                                    }
+                                SessionRow(session: session, store: store)
+                                .tag(Optional(session.path))
+                                .contextMenu {
+                                    SessionContextMenu(store: store, session: session)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .listRowBackground(Color.clear)
+                                // The List's own selection never fires for these rows,
+                                // so the click sets the binding the row styling reads.
+                                .onTapGesture {
+                                    store.selectedSessionPath = session.path
+                                    Task { await store.open(session: session) }
+                                }
                             }
                         }
                     }
@@ -101,18 +104,37 @@ private struct SessionSidebar: View {
 
 private struct SessionRow: View {
     let session: SessionSummary
+    @ObservedObject var store: AppStore
+
+    private var isSelected: Bool { store.selectedSessionPath == session.path }
+    private var isHovering: Bool { store.hoveredSessionPath == session.path }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(session.title)
                 .lineLimit(1)
-                .font(AppFont.ui(12.5, weight: .medium))
+                .font(AppFont.ui(12.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.accentColor : .primary)
             Text(session.modified, format: .relative(presentation: .named))
                 .font(AppFont.ui(10.5))
                 .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
+        .padding(.horizontal, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(isSelected
+                    ? Color.accentColor.opacity(0.20)
+                    : (isHovering ? Color.primary.opacity(0.08) : Color.clear))
+        )
+        .onHover { inside in
+            if inside {
+                store.hoveredSessionPath = session.path
+            } else if store.hoveredSessionPath == session.path {
+                store.hoveredSessionPath = nil
+            }
+        }
         .contentShape(Rectangle())
         .background(alignment: .topLeading) {
             // Zero-size probe: its superview chain leads to the List's NSScrollView.
@@ -144,7 +166,7 @@ private struct ChatPane: View {
                     .frame(height: store.preferences.terminalHeight)
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
             if store.isDropTargeted {
                 RoundedRectangle(cornerRadius: 8)
@@ -254,33 +276,11 @@ private struct MessageList: View {
     @ObservedObject var store: AppStore
 
     var body: some View {
-        ScrollViewReader { proxy in
-            scrollContent
-                .onAppear { scrollToBottom(proxy, animated: false) }
-                .onChange(of: store.scrollAnchorId) { _, _ in
-                    // Streaming bumps the anchor for every delta; animating each one
-                    // would fight itself.
-                    scrollToBottom(proxy, animated: !store.isStreaming)
-                }
-        }
-    }
-
-    private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool) {
-        // While a run is going, the indicator is the last thing in the list: pinning
-        // that keeps the growing reply above it instead of sliding out of view.
-        let anchor = store.isStreaming
-            ? workingAnchor
-            : (store.notices.last?.id.uuidString
-                ?? store.visibleRows.last?.id
-                ?? (store.streamingText.isEmpty ? nil : streamingAnchor))
-        guard let anchor else { return }
-        DispatchQueue.main.async {
-            if animated {
-                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(anchor, anchor: .bottom) }
-            } else {
-                proxy.scrollTo(anchor, anchor: .bottom)
+        scrollContent
+            .onAppear { TranscriptScroller.shared.pinToBottom() }
+            .onChange(of: store.scrollAnchorId) { _, _ in
+                TranscriptScroller.shared.pinToBottom()
             }
-        }
     }
 
     private var streamingAnchor: String { "streaming-row" }
@@ -288,6 +288,8 @@ private struct MessageList: View {
 
     private var scrollContent: some View {
         ScrollView {
+            // debug probe
+
             LazyVStack(alignment: .leading, spacing: 14) {
                 if store.messages.isEmpty && store.streamingText.isEmpty {
                     Text("Pick a session on the left, or start a new one.")
@@ -347,13 +349,14 @@ private struct MessageList: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
             .overlay(alignment: .topLeading) {
-                ThemedScrollArea(background: .textBackgroundColor, knob: NSColor.tertiaryLabelColor)
-                    .frame(width: 0, height: 0)
+                ThemedScrollArea(
+                    background: .textBackgroundColor,
+                    knob: NSColor.tertiaryLabelColor,
+                    onResolve: { TranscriptScroller.shared.adopt($0) }
+                )
+                .frame(width: 0, height: 0)
             }
         }
-        // Pins the newest content when the transcript grows, and keeps chat-like
-        // behaviour when the whole list already fits.
-        .defaultScrollAnchor(.bottom)
         .background(Color(nsColor: .textBackgroundColor))
     }
 }
