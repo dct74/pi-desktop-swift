@@ -151,6 +151,13 @@ private struct SessionRow: View {
         .padding(.horizontal, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .background(alignment: .topLeading) {
+            // Zero-size probe: its superview chain leads to the List's NSScrollView, so
+            // the sidebar keeps the themed scroller (the track is painted in the window
+            // background instead of the system's translucent strip).
+            ThemedScrollArea(background: .windowBackgroundColor, knob: NSColor.tertiaryLabelColor)
+                .frame(width: 0, height: 0)
+        }
     }
 }
 
