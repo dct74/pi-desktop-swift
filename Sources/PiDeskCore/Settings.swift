@@ -63,12 +63,16 @@ public final class SettingsStore {
     public func load() -> AppPreferences {
         let path = defaults.string(forKey: Key.piPath)?.trimmingCharacters(in: .whitespaces)
         let appearance = defaults.string(forKey: Key.appearance).flatMap(AppPreferences.Appearance.init(rawValue:)) ?? .system
-        let height = defaults.object(forKey: Key.terminalHeight) as? Double ?? AppPreferences.default.terminalHeight
+        // Clamped here as well as on save: a value written by an older build, a synced
+        // defaults file or `defaults write` would otherwise give a negative dock height or
+        // a 16x UI, with no way back through the settings sheet.
+        let height = (defaults.object(forKey: Key.terminalHeight) as? Double ?? AppPreferences.default.terminalHeight)
+            .clamped(to: 120...420)
         let fonts = FontSettings(
             uiFamily: defaults.string(forKey: Key.uiFontFamily),
-            uiSize: defaults.object(forKey: Key.uiFontSize) as? Double ?? FontSettings.default.uiSize,
+            uiSize: (defaults.object(forKey: Key.uiFontSize) as? Double ?? FontSettings.default.uiSize).clamped(to: 9...20),
             chatFamily: defaults.string(forKey: Key.chatFontFamily),
-            chatSize: defaults.object(forKey: Key.chatFontSize) as? Double ?? FontSettings.default.chatSize
+            chatSize: (defaults.object(forKey: Key.chatFontSize) as? Double ?? FontSettings.default.chatSize).clamped(to: 9...20)
         )
         return AppPreferences(
             piPathOverride: (path?.isEmpty ?? true) ? nil : path,

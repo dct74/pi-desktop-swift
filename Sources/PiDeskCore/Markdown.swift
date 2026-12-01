@@ -330,10 +330,15 @@ public enum CodeHighlighter {
         var spans: [HighlightSpan] = []
         var index = 0
 
-        while index < text.length {
-            let rest = text.substring(from: index)
+        // No `substring(from:)` in the loop: that copied the whole remainder of the block at
+        // every character, so a 200 KB tool result cost gigabytes of copying per render.
+        func matches(_ needle: String) -> Bool {
+            index + needle.count <= text.length
+                && text.substring(with: NSRange(location: index, length: needle.count)) == needle
+        }
 
-            if let marker = rules.lineComment.first(where: { rest.hasPrefix($0) }) {
+        while index < text.length {
+            if let marker = rules.lineComment.first(where: { matches($0) }) {
                 _ = marker
                 let lineEnd = text.range(
                     of: "\n",
@@ -346,7 +351,7 @@ public enum CodeHighlighter {
                 continue
             }
 
-            if let (open, close) = rules.blockComment, rest.hasPrefix(open) {
+            if let (open, close) = rules.blockComment, matches(open) {
                 let searchRange = NSRange(location: index + open.count, length: text.length - index - open.count)
                 let endRange = text.range(of: close, options: [], range: searchRange)
                 let end = endRange.location == NSNotFound ? text.length : endRange.location + endRange.length

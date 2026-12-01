@@ -11,6 +11,31 @@ public struct ShellResult: Sendable {
     public var succeeded: Bool { status == 0 && !timedOut }
 }
 
+/// Output collected by the two pipe readers.
+private final class ShellOutput: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stdoutData = Data()
+    private var stderrData = Data()
+
+    func setStdout(_ data: Data) {
+        lock.lock(); stdoutData = data; lock.unlock()
+    }
+
+    func setStderr(_ data: Data) {
+        lock.lock(); stderrData = data; lock.unlock()
+    }
+
+    var stdout: String {
+        lock.lock(); defer { lock.unlock() }
+        return String(data: stdoutData, encoding: .utf8) ?? ""
+    }
+
+    var stderr: String {
+        lock.lock(); defer { lock.unlock() }
+        return String(data: stderrData, encoding: .utf8) ?? ""
+    }
+}
+
 public enum ShellRunner {
     public static func run(
         _ executable: URL,
@@ -84,18 +109,19 @@ public enum ShellRunner {
         }
         try? stdinPipe.fileHandleForWriting.close()
 
-        // Read before waiting so a chatty command cannot fill the pipe buffer.
-        var stdoutData = Data()
-        var stderrData = Data()
+        // Read before waiting so a chatty command cannot fill the pipe buffer. The two
+        // readers run on different queues, so the collected data is handed over under a
+        // lock instead of being written into shared `var`s.
+        let output = ShellOutput()
         let group = DispatchGroup()
         group.enter()
         DispatchQueue.global().async {
-            stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            output.setStdout(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
             group.leave()
         }
         group.enter()
         DispatchQueue.global().async {
-            stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            output.setStderr(stderrPipe.fileHandleForReading.readDataToEndOfFile())
             group.leave()
         }
 
@@ -110,12 +136,15 @@ public enum ShellRunner {
             usleep(15_000)
         }
         process.waitUntilExit()
-        _ = group.wait(timeout: .now() + 5)
+        // A compound command (`a && b`) forks children; killing the shell leaves them
+        // holding the pipe, so waiting out the full grace period froze the caller for
+        // seconds after it had already given up. Wait briefly, then return what we have.
+        _ = group.wait(timeout: .now() + 1)
 
         return ShellResult(
             status: timedOut ? -2 : process.terminationStatus,
-            stdout: String(data: stdoutData, encoding: .utf8) ?? "",
-            stderr: String(data: stderrData, encoding: .utf8) ?? "",
+            stdout: output.stdout,
+            stderr: output.stderr,
             timedOut: timedOut
         )
     }

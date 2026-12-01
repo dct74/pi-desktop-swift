@@ -8,15 +8,22 @@ import Foundation
 /// run ends so the tail is never lost.
 public final class DeltaCoalescer: @unchecked Sendable {
     private let interval: TimeInterval
-    private let deliver: @Sendable (String) -> Void
+    private var deliver: @Sendable (String) -> Void
     private let queue = DispatchQueue(label: "dev.dct74.pidesk.delta")
     private let lock = NSLock()
     private var buffer = ""
     private var scheduled = false
 
-    public init(interval: TimeInterval = 0.04, deliver: @escaping @Sendable (String) -> Void) {
+    public init(interval: TimeInterval = 0.04, deliver: @escaping @Sendable (String) -> Void = { _ in }) {
         self.interval = interval
         self.deliver = deliver
+    }
+
+    /// Sets the sink after construction, for owners that cannot reference `self` in `init`.
+    public func connect(_ deliver: @escaping @Sendable (String) -> Void) {
+        lock.lock()
+        self.deliver = deliver
+        lock.unlock()
     }
 
     public func append(_ text: String) {
@@ -33,8 +40,12 @@ public final class DeltaCoalescer: @unchecked Sendable {
     }
 
     /// Delivers whatever is buffered right now (ignoring the interval).
+    ///
+    /// Runs on the coalescer's serial queue: a drain that already took a batch must finish
+    /// delivering before this returns, otherwise a batch can land *after* the run ended
+    /// (a ghost fragment under a finished reply).
     public func flush() {
-        drain()
+        queue.sync { drain() }
     }
 
     /// Throws the buffer away — used when the transcript is replaced, so half a sentence

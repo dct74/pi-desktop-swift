@@ -200,3 +200,30 @@ struct SessionListingParityTests {
         #expect(ids == ["real"])
     }
 }
+
+@Suite("session_info needle")
+struct SessionInfoNeedleTests {
+    @Test("a message that merely mentions session_info is still counted and titled")
+    func messageMentioningSessionInfo() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let project = dir.appendingPathComponent("--Users-apple--")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let file = project.appendingPathComponent("2026-01-01T00-00-00-000Z_test.jsonl")
+        let lines = [
+            #"{"type":"session","version":3,"id":"abc","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/Users/apple"}"#,
+            #"{"type":"message","id":"m1","parentId":null,"timestamp":"2026-01-01T00:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"what does session_info mean?"}]}}"#,
+            #"{"type":"message","id":"m2","parentId":"m1","timestamp":"2026-01-02T09:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"it is a rename entry"}]}}"#,
+        ]
+        try (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+
+        let store = SessionStore(sessionsRoot: dir)
+        let sessions = store.listSessions()
+        let session = try #require(sessions.first)
+        #expect(session.title.contains("session_info"), "the first user message must become the title")
+        #expect(session.messageCount == 2, "lines mentioning session_info must still be counted")
+        // The newest message sets "last activity"; it must be the 2026-01-02 line, not the header.
+        #expect(session.modified > (ISO8601DateFormatter().date(from: "2026-01-01T12:00:00Z") ?? .distantPast))
+    }
+}

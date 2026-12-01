@@ -31,6 +31,12 @@ public struct FontSettings: Equatable, Sendable {
     public var chatScale: Double { max(0.6, chatSize / FontSettings.default.chatSize) }
 }
 
+extension Double {
+    func clamped(to range: ClosedRange<Double>) -> Double {
+        Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
+    }
+}
+
 public enum FontCatalog {
     /// Families installed on this machine, sorted, system font first.
     public static func availableFamilies() -> [String] {

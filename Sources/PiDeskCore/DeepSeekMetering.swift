@@ -38,11 +38,12 @@ public enum DeepSeekPricing {
 
     public static func price(modelId: String?, now: Date = Date()) -> DeepSeekPrice {
         let id = (modelId ?? "").lowercased()
-        var peak = fallback
-        for (key, value) in peakPrices.sorted(by: { $0.key < $1.key }) where id.contains(key) {
-            peak = value
-            break
-        }
+        // Longest match wins: "deepseek-v4-flash-vision-exp" also contains
+        // "deepseek-v4-flash", and the shorter key would shadow the vision row.
+        let peak = peakPrices
+            .filter { id.contains($0.key) }
+            .max { $0.key.count < $1.key.count }?
+            .value ?? fallback
         guard !isPeakHour(now) else { return peak }
         return DeepSeekPrice(
             cacheHit: peak.cacheHit / 2,

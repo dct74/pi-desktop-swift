@@ -76,10 +76,6 @@ public enum TimelineBuilder {
         var workflowIndex: Int?
 
         func flushWorkflow() {
-            // Rows are inserted as the run grows; only append when it never was.
-            if let workflow, workflowIndex == nil {
-                rows.append(.workflow(workflow))
-            }
             workflow = nil
             workflowIndex = nil
         }
@@ -94,10 +90,6 @@ public enum TimelineBuilder {
                     })
                     if !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         current.finalText = message.text
-                    } else if !message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                              current.finalText.isEmpty {
-                        // Keep the card readable: thinking of the last step wins.
-                        current.finalText = ""
                     }
                     workflow = current
                     if let index = workflowIndex {

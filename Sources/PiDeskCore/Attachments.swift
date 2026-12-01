@@ -67,11 +67,14 @@ public enum AttachmentLoader {
             return .file(PromptFileRef(path: path))
         }
 
+        // Check the size before reading: a mis-dropped 1.5 GB picture would otherwise be
+        // loaded, base64-encoded and only then rejected.
+        let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard fileSize <= maxImageBytes else {
+            return .rejected("\(url.lastPathComponent): larger than \(maxImageBytes / 1024 / 1024) MB")
+        }
         guard let data = try? Data(contentsOf: url) else {
             return .rejected("\(url.lastPathComponent): could not be read")
-        }
-        guard data.count <= maxImageBytes else {
-            return .rejected("\(url.lastPathComponent): larger than \(maxImageBytes / 1024 / 1024) MB")
         }
         return .image(
             PromptImage(

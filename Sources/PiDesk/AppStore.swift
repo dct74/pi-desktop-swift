@@ -143,9 +143,9 @@ final class AppStore: ObservableObject {
 
     var piBinary: PiBinary? { controller?.binary }
 
-    /// Called on quit: stop the pi runtime so no orphan holds the session. The stop
-    /// joins the child process, so it must not run on the main thread — otherwise the
-    /// app hangs between the quit request and the process actually exiting.
+    /// Called on quit: send SIGTERM to the pi runtime so no orphan holds the session.
+    /// It does not wait for the child to exit — that is what `ChildProcessRegistry` and
+    /// the quit path are for.
     func shutdown() {
         Perf.mark("shutdown.enter")
         settleTask?.cancel()
@@ -460,6 +460,10 @@ final class AppStore: ObservableObject {
             streamingText = ""
 
         case let .textDelta(delta):
+            // A batch can arrive just after the run ended (a drain that was already in
+            // flight): without this the tail of a finished reply sits on screen as a live
+            // "streaming" bubble until the next run.
+            guard isStreaming else { return }
             // Follow the reply as it streams: a single bump on the first delta left
             // everything after it below the fold.
             pinTranscriptToBottom()

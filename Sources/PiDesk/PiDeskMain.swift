@@ -190,7 +190,6 @@ func performFastQuit() {
     store?.flushPendingWrites()
     Perf.raw("quit.flushed")
 
-    for pid in ChildProcessRegistry.snapshot() { kill(pid, SIGTERM) }
     ChildProcessRegistry.terminateAll()
     Perf.raw("quit.children")
 

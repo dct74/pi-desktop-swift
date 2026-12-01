@@ -230,8 +230,12 @@ enum SessionFileParser {
                     return
                 }
 
-                if contains(linePtr, length, sessionInfoNeedle) {
-                    guard let entry = decode(), entry["type"] as? String == "session_info" else { return }
+                // Only a real `session_info` entry is a rename. The needle is just a
+                // pre-filter: message text quotes that word all the time, and bailing out
+                // here silently dropped those lines from the count, the timestamp and the
+                // title search.
+                if contains(linePtr, length, sessionInfoNeedle),
+                   let entry = decode(), entry["type"] as? String == "session_info" {
                     let raw = (entry["name"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
                     name = raw.isEmpty ? nil : raw
                     return
@@ -310,15 +314,6 @@ enum SessionFileParser {
     }
 
     // MARK: - byte helpers
-
-    private static func memchrBytes(_ buffer: [UInt8], from offset: Int) -> Int? {
-        guard offset < buffer.count else { return nil }
-        return buffer.withUnsafeBytes { raw -> Int? in
-            guard let base = raw.baseAddress else { return nil }
-            guard let found = memchr(base.advanced(by: offset), 0x0A, buffer.count - offset) else { return nil }
-            return UnsafeRawPointer(found) - base
-        }
-    }
 
     private static func contains(_ ptr: UnsafeRawPointer, _ length: Int, _ needle: [UInt8]) -> Bool {
         guard length >= needle.count else { return false }

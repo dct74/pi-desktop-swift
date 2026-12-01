@@ -19,7 +19,8 @@ public enum PiSessionEvent: Sendable {
 }
 
 /// Owns one `pi --mode rpc` process and turns its event stream into UI-friendly
-/// callbacks. Everything is delivered on `deliveryQueue` (main by default).
+/// callbacks. Events arrive on the RPC read thread or the delta coalescer's queue, so a
+/// consumer that touches UI state has to hop to the main actor itself.
 public final class PiSessionController {
     public private(set) var binary: PiBinary
     public private(set) var workingDirectory: URL
@@ -27,14 +28,15 @@ public final class PiSessionController {
 
     private var client: RpcClient?
     private var prebuiltClient: RpcClient?
-    private var streamingText = ""
-    private lazy var deltas = DeltaCoalescer { [weak self] text in
-        self?.emit(.textDelta(text))
-    }
+    /// Built in `init` rather than `lazy`: the first touch happens on more than one thread
+    /// (read loop, request path), and two instances would lose half the reply.
+    private let deltas: DeltaCoalescer
 
     public init(binary: PiBinary, workingDirectory: URL = URL(fileURLWithPath: NSHomeDirectory())) {
         self.binary = binary
         self.workingDirectory = workingDirectory
+        self.deltas = DeltaCoalescer { _ in }
+        self.deltas.connect { [weak self] text in self?.emit(.textDelta(text)) }
     }
 
     /// Testing seam: drive the controller with any RPC client.
@@ -42,6 +44,8 @@ public final class PiSessionController {
         self.binary = PiBinary(url: client.executableURL, source: "test")
         self.workingDirectory = client.workingDirectoryURL
         self.prebuiltClient = client
+        self.deltas = DeltaCoalescer { _ in }
+        self.deltas.connect { [weak self] text in self?.emit(.textDelta(text)) }
     }
 
     public var isRunning: Bool { client?.isRunning ?? false }
@@ -91,7 +95,6 @@ public final class PiSessionController {
     }
 
     public func switchSession(path: URL) async throws {
-        streamingText = ""
         deltas.discard()
         _ = try await requireClient().request("switch_session", ["sessionPath": path.path])
         emit(.sessionChanged)
@@ -104,13 +107,12 @@ public final class PiSessionController {
     }
 
     public func newSession() async throws {
-        streamingText = ""
+        deltas.discard()
         _ = try await requireClient().request("new_session")
         emit(.sessionChanged)
     }
 
     public func sendPrompt(_ text: String, images: [PromptImage] = []) async throws {
-        streamingText = ""
         var payload: JsonObject = ["message": text]
         if !images.isEmpty {
             payload["images"] = images.map(\.payload)
@@ -216,7 +218,6 @@ public final class PiSessionController {
 
         switch type {
         case "agent_start":
-            streamingText = ""
             deltas.discard()
             emit(.agentStarted)
 
@@ -227,7 +228,6 @@ public final class PiSessionController {
             switch kind {
             case "text_delta":
                 if let delta = payload["delta"] as? String {
-                    streamingText += delta
                     deltas.append(delta)
                 }
             case "thinking_delta":
@@ -237,9 +237,6 @@ public final class PiSessionController {
             default:
                 break
             }
-
-        case "message_end":
-            streamingText = ""
 
         case "agent_end":
             deltas.flush()

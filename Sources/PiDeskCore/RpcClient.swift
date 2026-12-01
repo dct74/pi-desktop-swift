@@ -198,33 +198,31 @@ public final class RpcClient: @unchecked Sendable {
         let line = try encodeLine(command)
 
         return try await withCheckedThrowingContinuation { continuation in
-            var resumed = false
-            let finish: (Result<JsonObject, Error>) -> Void = { result in
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume(with: result)
-            }
-
+            // Exactly one owner resumes the continuation: the thread that removes the
+            // pending entry under `lock`. A plain "already resumed" flag cannot provide
+            // that — `stop()`, the timeout sweeper and this write-failure path all race.
             lock.lock()
             guard !closed, let stdinHandle else {
                 lock.unlock()
-                finish(.failure(RpcError.notRunning))
+                continuation.resume(throwing: RpcError.notRunning)
                 return
             }
-            pending[id] = Pending(deadline: .now() + timeout, command: type, timeout: timeout, finish: finish)
+            pending[id] = Pending(
+                deadline: .now() + timeout,
+                command: type,
+                timeout: timeout,
+                finish: { continuation.resume(with: $0) }
+            )
             lock.unlock()
 
             do {
                 try write(line, to: stdinHandle)
             } catch {
                 lock.lock()
-                pending.removeValue(forKey: id)
+                let entry = pending.removeValue(forKey: id)
                 lock.unlock()
-                finish(.failure(RpcError.spawnFailed(error.localizedDescription)))
-                return
+                entry?.finish(.failure(RpcError.spawnFailed(error.localizedDescription)))
             }
-
-
         }
     }
 
@@ -347,15 +345,14 @@ public final class RpcClient: @unchecked Sendable {
     }
 
     private func handleTermination(status: Int32) {
-        if let pid = process?.processIdentifier {
-            ChildProcessRegistry.unregister(pid)
-        }
         lock.lock()
+        let pid = process?.processIdentifier
         closed = true
         let waiting = pending
         pending.removeAll()
         lock.unlock()
 
+        if let pid { ChildProcessRegistry.unregister(pid) }
         for (_, entry) in waiting {
             entry.finish(.failure(RpcError.notRunning))
         }

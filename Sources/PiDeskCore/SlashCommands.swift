@@ -68,7 +68,7 @@ public enum SlashPalette {
 
     /// The command word without its slash, lowercased.
     public static func word(_ text: String) -> String {
-        let body = text.hasPrefix("/") ? text.dropFirst() : text.dropFirst(0)
+        let body = text.dropFirst(text.hasPrefix("/") ? 1 : 0)
         return body.prefix { !$0.isWhitespace }.lowercased()
     }
 

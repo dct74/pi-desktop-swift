@@ -34,7 +34,7 @@ public enum PiDiscovery {
                 continue
             }
             let expanded = (raw as NSString).expandingTildeInPath
-            if let binary = check(URL(fileURLWithPath: expanded) as URL, source: "env:\(key)") {
+            if let binary = check(URL(fileURLWithPath: expanded), source: "env:\(key)") {
                 return binary
             }
         }

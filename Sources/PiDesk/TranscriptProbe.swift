@@ -22,8 +22,4 @@ final class TranscriptProbe {
         return (clip.bounds.origin.y, max(0, document.frame.height - clip.bounds.height))
     }
 
-    var isAtBottom: Bool {
-        guard let state else { return false }
-        return ScrollSettle.isAtBottom(origin: state.origin, maxY: state.maxY)
-    }
 }
