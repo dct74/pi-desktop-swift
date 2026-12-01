@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor
 enum PiDeskMain {
     static func run() {
+        Perf.begin()
+        Perf.mark("run.enter")
         // AppKit waits 1s before showing a tooltip by default; this makes the
         // .help() tips appear almost immediately.
         UserDefaults.standard.set(150, forKey: "NSInitialToolTipDelay")
@@ -12,7 +14,9 @@ enum PiDeskMain {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
 
+        Perf.mark("before store")
         let store = AppStore()
+        Perf.mark("after store")
         let content = ContentView(store: store)
             .frame(minWidth: 860, minHeight: 560)
 
@@ -47,7 +51,9 @@ enum PiDeskMain {
             window.setContentSize(NSSize(width: 1080, height: 720))
             window.center()
         }
+        Perf.mark("before window show")
         window.makeKeyAndOrderFront(nil)
+        Perf.mark("window shown")
 
         // The window-frame rewrite dropped this call once: without a main menu
         // macOS shows no menu bar at all (no Cmd-Q, no Settings, no Edit menu).
@@ -64,7 +70,9 @@ enum PiDeskMain {
         )
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
+        Perf.mark("before run loop")
         app.run()
+        Perf.mark("after run loop")
     }
 }
 
@@ -141,7 +149,16 @@ final class MenuActions: NSObject {
     @objc func toggleTerminal() { store?.showTerminal.toggle() }
     @objc func reloadSessions() { store?.refreshSessions() }
     @objc func newSession() { store?.startNewSession() }
+    @objc func quitNow() {
+        Perf.mark("menu quit")
+        NSApp.terminate(nil)
+        Perf.mark("menu quit returned")
+    }
 }
+
+/// Set once the quit path has been entered, so a second ⌘Q cannot run it twice.
+@MainActor
+private var isTerminating = false
 
 /// A SwiftUI sheet is its own window and swallows the ⌘Q key equivalent, so the
 /// app menu's Quit never fires while one is open (Settings, fork, preview,
@@ -153,20 +170,36 @@ func installQuitMonitor(onForceQuit: @escaping () -> Void) {
             && event.charactersIgnoringModifiers?.lowercased() == "q"
         guard isQuit else { return event }
 
+        Perf.mark("cmd-q received")
+        guard !isTerminating else { return nil }
+        isTerminating = true
+
         // Stop pi off the main thread: terminate() waits for the child and would
         // otherwise stall the quit.
         DispatchQueue.global(qos: .userInitiated).async(execute: onForceQuit)
-        NSApp.terminate(nil)
-        // A key SwiftUI sheet can swallow the termination request, so make sure the
-        // process really goes away.
-        // Deliberately not on the main queue: a busy layout pass would otherwise
-        // postpone the exit (the Dock icon stayed for seconds while a reply streamed).
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.2) {
-            // Last resort: signal the children directly so nothing is orphaned when
-            // the process disappears here.
+
+        // Arm the escape hatch *before* terminating. `NSApp.terminate` does not return
+        // quickly when the main thread gets stuck tearing down a big view tree, and the
+        // watchdog used to be scheduled after it — so it never ran, and the app sat on
+        // screen for as long as the teardown took.
+        // `_exit` rather than `exit`: exit runs atexit handlers and stdio flushes, which
+        // can block behind a lock the stuck main thread still holds.
+        // A plain thread, not GCD: once AppKit starts tearing down it calls `exit()`,
+        // and queued blocks stopped running — the watchdog never fired and the app sat
+        // there for the length of the teardown.
+        let watchdog = Thread {
+            Thread.sleep(forTimeInterval: 0.2)
+            Perf.raw("watchdog fired")
             ChildProcessRegistry.terminateAll()
-            exit(0)
+            Perf.raw("hard exit")
+            _exit(0)
         }
+        watchdog.stackSize = 64 * 1024
+        watchdog.start()
+
+        Perf.mark("terminate")
+        NSApp.terminate(nil)
+        Perf.mark("terminate returned")
         return nil
     }
 }
@@ -214,7 +247,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldSaveSecureApplicationState(_ app: NSApplication) -> Bool { false }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Perf.mark("shouldTerminate")
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        Perf.mark("willTerminate")
         // Stop the pi child too, otherwise it lingers and keeps the session lock.
         onShutdown()
     }

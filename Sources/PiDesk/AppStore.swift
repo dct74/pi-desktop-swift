@@ -230,6 +230,7 @@ final class AppStore: ObservableObject {
     /// joins the child process, so it must not run on the main thread — otherwise the
     /// app hangs between the quit request and the process actually exiting.
     func shutdown() {
+        Perf.mark("shutdown.enter")
         usageTimer?.invalidate()
         usageTimer = nil
         balanceTask?.cancel()
@@ -238,11 +239,14 @@ final class AppStore: ObservableObject {
         self.controller = nil
         guard let controller else { return }
         DispatchQueue.global(qos: .userInitiated).async {
+            Perf.mark("child stop start")
             controller.stop()
+            Perf.mark("child stop done")
         }
     }
 
     func bootstrap() {
+        Perf.mark("bootstrap.enter")
         guard controller == nil else { return }
         phase = .starting
         preferences = settingsStore.load()
@@ -262,16 +266,25 @@ final class AppStore: ObservableObject {
         self.controller = controller
 
         do {
+            Perf.mark("pi spawn begin")
             try controller.start()
+            Perf.mark("pi spawn done")
         } catch {
             phase = .failed(error.localizedDescription)
             return
         }
 
         phase = .ready
+        Perf.mark("phase ready")
         piBinaryPath = binary.url.path
         status = "pi \(binary.url.lastPathComponent) · \(binary.source)"
         appendTerminal("Pi Desk terminal — commands run in the session working directory.", isError: false)
+        // Show the last known listing immediately; the scan replaces it a moment later.
+        let cached = sessionStore.loadSnapshot(from: sessionSnapshotURL)
+        if !cached.isEmpty {
+            sessions = cached
+            Perf.mark("sessions from snapshot")
+        }
         refreshSessions()
         Task {
             await refreshState()
@@ -304,10 +317,22 @@ final class AppStore: ObservableObject {
         """
     }
 
+    /// Where the listing is cached between launches.
+    private var sessionSnapshotURL: URL {
+        URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Library/Application Support/PiDesk/sessions.json")
+    }
+
     func refreshSessions() {
         Task {
+            Perf.mark("sessions scan begin")
             let loaded = await sessionStore.listSessionsInBackground()
+            Perf.mark("sessions scan done")
             sessions = loaded
+            Perf.mark("sessions shown")
+            let store = sessionStore
+            let url = sessionSnapshotURL
+            DispatchQueue.global(qos: .utility).async { store.saveSnapshot(loaded, to: url) }
         }
     }
 
@@ -914,7 +939,7 @@ final class AppStore: ObservableObject {
 
     private func quit() {
         ChildProcessRegistry.terminateAll()
-        exit(0)
+        _exit(0)
     }
 
     // MARK: - Usage bar
@@ -1180,6 +1205,7 @@ final class AppStore: ObservableObject {
     func refreshCatalog() async {
         guard let controller else { return }
         do {
+            Perf.mark("catalog begin")
             models = try await controller.availableModels()
         } catch {
             status = error.localizedDescription
@@ -1187,6 +1213,7 @@ final class AppStore: ObservableObject {
         do {
             thinkingLevels = try await controller.thinkingLevels()
             remoteCommands = (try? await controller.commands()) ?? []
+            Perf.mark("catalog done")
             if let fresh = try? await controller.stats() { stats = fresh }
             startUsageTimer()
             refreshBalance()

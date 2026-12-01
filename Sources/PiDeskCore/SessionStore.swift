@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SessionSummary: Identifiable, Equatable, Sendable {
+public struct SessionSummary: Identifiable, Equatable, Sendable, Codable {
     public let id: String
     public let path: URL
     public let cwd: String
@@ -68,6 +68,26 @@ public final class SessionStore {
     }
 
     public var root: URL { sessionsRoot }
+
+    /// Cached listing so the sidebar is populated before the first scan finishes.
+    /// The scan rewrites it afterwards, so a stale snapshot corrects itself.
+    public func saveSnapshot(_ sessions: [SessionSummary], to url: URL) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(sessions) else { return }
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try? data.write(to: url, options: .atomic)
+    }
+
+    public func loadSnapshot(from url: URL) -> [SessionSummary] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([SessionSummary].self, from: data)) ?? []
+    }
 
     public func listSessions() -> [SessionSummary] {
         let files = sessionFiles()

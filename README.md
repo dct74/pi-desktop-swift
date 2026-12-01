@@ -150,6 +150,19 @@ family, or System) and a size. One size setting scales every hard-coded size in
 the app, so the chrome and the transcript stay proportional; conversation sizing
 also covers Markdown, code blocks and the AppKit-rendered paragraph views.
 
+## Profiling launch and quit
+
+Start the app with `PI_DESK_PERF=1` and it appends timestamped milestones to
+`~/Library/Logs/PiDesk/perf.log` (plus stderr):
+
+```bash
+PI_DESK_PERF=1 "/Applications/Pi Desk.app/Contents/MacOS/PiDesk"
+```
+
+`run.enter` → `window shown` → `phase ready` → `sessions from snapshot` / `sessions
+shown` cover startup; `cmd-q received` → `terminate` → `shouldTerminate` →
+`willTerminate` → `hard exit` cover quitting. Without the variable nothing is written.
+
 ## Shortcuts
 
 | | |
