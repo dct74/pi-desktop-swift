@@ -15,15 +15,21 @@ final class TranscriptScroller {
 
     func adopt(_ scrollView: NSScrollView) {
         self.scrollView = scrollView
+        pinToBottom()
     }
 
-    /// `retries` covers the case where the content height is still changing while a
-    /// reply streams in.
-    func pinToBottom(retries: Int = 1) {
+    /// The document height is only known for the rows SwiftUI has laid out, and that
+    /// keeps growing for a while after a transcript is loaded (hundreds of rows). Pin a
+    /// few times with widening gaps instead of once: opening a long session used to stop
+    /// somewhere above the end.
+    private static let retryDelays: [Double] = [0.05, 0.15, 0.3, 0.6, 1.0, 1.5]
+
+    func pinToBottom() {
         apply()
-        guard retries > 0 else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            self?.pinToBottom(retries: retries - 1)
+        for delay in Self.retryDelays {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.apply()
+            }
         }
     }
 
