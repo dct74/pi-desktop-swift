@@ -273,6 +273,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Perf.raw("appkit.shouldTerminate")
+        // Dock → Quit, `osascript quit`, and closing the last window all arrive here.
+        // AppKit's own teardown walks the whole view tree (seconds on a long transcript),
+        // so every quit route goes through the fast path, not just the ⌘Q key monitor.
+        // It never returns.
+        performFastQuit()
         return .terminateNow
     }
 
