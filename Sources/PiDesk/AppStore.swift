@@ -22,6 +22,7 @@ final class AppStore: ObservableObject {
     /// Target for SwiftUI's `scrollPosition`: the bottom sentinel, tagged with the
     /// anchor generation so each request is a *new* id and always scrolls.
     @Published var scrollTargetID: String?
+    private var settleTask: Task<Void, Never>?
     static let pageSize = 60
 
     /// Timeline rows for the current transcript (workflows folded, results attached).
@@ -49,6 +50,41 @@ final class AppStore: ObservableObject {
     func pinTranscriptToBottom() {
         scrollAnchorId += 1
         scrollTargetID = "bottom-\(scrollAnchorId)"
+    }
+
+    /// Keeps asking until the transcript really sits at the end.
+    ///
+    /// A lazy stack lays rows out a few at a time, so a single scroll request stops
+    /// wherever the document happened to end at that moment — a long session needed a
+    /// lot of wheel scrolling afterwards. This repeats the request until the scroll view
+    /// reports the bottom, without assuming a row or screen count.
+    func settleTranscriptAtBottom() {
+        settleTask?.cancel()
+        settleTask = Task { @MainActor in
+            var previousOrigin: CGFloat = -1
+            var previousHeight: CGFloat = -1
+            var stableChecks = 0
+            for _ in 0..<80 {
+                if Task.isCancelled { return }
+                pinTranscriptToBottom()
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard let state = TranscriptProbe.shared.state else { continue }
+                // A lazy stack reports the height of what it has laid out so far, so
+                // "origin == maxY" can be true while most of the session is still
+                // unmaterialised. Only stop once the height has stopped growing.
+                let heightSettled = abs(state.maxY - previousHeight) < 1
+                if heightSettled, TranscriptProbe.shared.isAtBottom {
+                    stableChecks += 1
+                    if stableChecks >= 3 { return }
+                } else {
+                    stableChecks = 0
+                    // The user scrolled up while we were settling: leave them alone.
+                    if previousOrigin >= 0, state.origin < previousOrigin - 8 { return }
+                }
+                previousOrigin = state.origin
+                previousHeight = state.maxY
+            }
+        }
     }
 
     func loadEarlierRows() {
@@ -291,6 +327,7 @@ final class AppStore: ObservableObject {
             setMessages(try await controller.messages())
             pinTranscriptToBottom()
             await refreshState()
+            settleTranscriptAtBottom()
             status = session.cwd
         } catch {
             status = error.localizedDescription
@@ -1223,9 +1260,8 @@ final class AppStore: ObservableObject {
             streamingText = ""
             Task {
                 await reloadMessages()
-                // The finished reply is new content at the end of the transcript;
-                // without this the view stayed where it was.
-                pinTranscriptToBottom()
+                // The finished reply is new content at the end of the transcript.
+                settleTranscriptAtBottom()
                 await refreshState()
                 refreshSessions()
             }

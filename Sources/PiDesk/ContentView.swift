@@ -295,8 +295,18 @@ private struct MessageList: View {
     private var bottomID: String { "bottom-\(store.scrollAnchorId)" }
 
     var body: some View {
-        scrollContent
-            .onAppear { store.pinTranscriptToBottom() }
+        // The rows are non-lazy, so `scrollTo` cannot miss them: it is used instead of
+        // `scrollPosition`, which kept ignoring the request on a long session.
+        ScrollViewReader { proxy in
+            scrollContent
+                .onAppear { store.settleTranscriptAtBottom() }
+                .onChange(of: store.scrollAnchorId) { _, _ in
+                    guard let target = store.scrollTargetID else { return }
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(target, anchor: .bottom)
+                    }
+                }
+        }
     }
 
     private var streamingAnchor: String { "streaming-row" }
@@ -306,7 +316,11 @@ private struct MessageList: View {
         ScrollView {
             // debug probe
 
-            LazyVStack(alignment: .leading, spacing: 14) {
+            // A plain VStack: a lazy one could not be jumped to the end reliably — the
+            // rows had not been built yet, so the view landed on empty space (a white
+            // pane) and needed a manual scroll to materialise anything. The list is
+            // paged to 60 rows, so building them all is affordable.
+            VStack(alignment: .leading, spacing: 14) {
                 if store.messages.isEmpty && store.streamingText.isEmpty {
                     Text("Pick a session on the left, or start a new one.")
                         .foregroundStyle(.secondary)
@@ -368,16 +382,14 @@ private struct MessageList: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
             .overlay(alignment: .topLeading) {
-                ThemedScrollArea(background: .textBackgroundColor, knob: NSColor.tertiaryLabelColor)
-                    .frame(width: 0, height: 0)
+                ThemedScrollArea(
+                    background: .textBackgroundColor,
+                    knob: NSColor.tertiaryLabelColor,
+                    onResolve: { TranscriptProbe.shared.adopt($0) }
+                )
+                .frame(width: 0, height: 0)
             }
         }
-        // SwiftUI does the scrolling: the AppKit clip-view moves left the lazy stack
-        // rendering stale content (the pane went white until the scroller was dragged).
-        .scrollPosition(id: Binding(
-            get: { store.scrollTargetID },
-            set: { store.scrollTargetID = $0 }
-        ), anchor: .bottom)
         .background(Color(nsColor: .textBackgroundColor))
     }
 }
