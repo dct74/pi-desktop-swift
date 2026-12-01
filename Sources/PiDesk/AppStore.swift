@@ -64,10 +64,13 @@ final class AppStore: ObservableObject {
             var previousOrigin: CGFloat = -1
             var previousHeight: CGFloat = -1
             var stableChecks = 0
-            for _ in 0..<80 {
+            // Each request makes SwiftUI lay the transcript out again, which is costly
+            // on a huge session; a handful of attempts is enough, and no progress means
+            // we are as far down as this transcript goes.
+            for _ in 0..<20 {
                 if Task.isCancelled { return }
                 pinTranscriptToBottom()
-                try? await Task.sleep(nanoseconds: 120_000_000)
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 guard let state = TranscriptProbe.shared.state else { continue }
                 // A lazy stack reports the height of what it has laid out so far, so
                 // "origin == maxY" can be true while most of the session is still
@@ -78,8 +81,10 @@ final class AppStore: ObservableObject {
                     if stableChecks >= 3 { return }
                 } else {
                     stableChecks = 0
-                    // The user scrolled up while we were settling: leave them alone.
+                    // The user scrolled up, or nothing moved at all: stop poking the
+                    // layout, it only keeps the main thread busy.
                     if previousOrigin >= 0, state.origin < previousOrigin - 8 { return }
+                    if previousOrigin >= 0, abs(state.origin - previousOrigin) < 1 { return }
                 }
                 previousOrigin = state.origin
                 previousHeight = state.maxY
@@ -231,6 +236,7 @@ final class AppStore: ObservableObject {
     /// app hangs between the quit request and the process actually exiting.
     func shutdown() {
         Perf.mark("shutdown.enter")
+        settleTask?.cancel()
         usageTimer?.invalidate()
         usageTimer = nil
         balanceTask?.cancel()
@@ -544,10 +550,24 @@ final class AppStore: ObservableObject {
 
     /// Records the session column width once the divider has been resting for a
     /// moment, so a drag does not rewrite preferences on every frame.
+    /// Pending debounced writes, applied before a fast quit so nothing is lost.
+    private var pendingSidebarWidth: Double?
+
+    func flushPendingWrites() {
+        guard let width = pendingSidebarWidth else { return }
+        pendingSidebarWidth = nil
+        Self.sidebarWidthDebounce?.cancel()
+        guard abs(preferences.sidebarWidth - width) > 1 else { return }
+        var next = preferences
+        next.sidebarWidth = width
+        savePreferences(next)
+    }
+
     func noteSidebarWidth(_ width: Double) {
         guard width >= AppPreferences.sidebarWidthRange.lowerBound,
               width <= AppPreferences.sidebarWidthRange.upperBound
         else { return }
+        pendingSidebarWidth = width
         Self.sidebarWidthDebounce?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }

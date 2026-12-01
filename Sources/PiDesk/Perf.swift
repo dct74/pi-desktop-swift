@@ -23,14 +23,27 @@ enum Perf {
         append(line)
     }
 
-    /// Lock-free mark for the quit path: `NSLock` and `FileHandle` can block behind a
-    /// thread that is already inside `exit()`, which is exactly when this must not hang.
+    /// Resolved once at startup: `NSHomeDirectory()` takes Foundation locks that a
+    /// thread can end up waiting on while the main thread is inside `exit()`.
+    private static var rawPath: String = ""
+    private static let rawLock = NSLock()
+
+    static func prepareRawPath() {
+        rawLock.lock()
+        rawPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/PiDesk/perf.log")
+        rawLock.unlock()
+    }
+
+    /// Lock-free, Foundation-free mark for the quit path.
     static func raw(_ label: String) {
         guard enabled else { return }
+        rawLock.lock()
+        let path = rawPath
+        rawLock.unlock()
+        guard !path.isEmpty else { return }
         let now = DispatchTime.now().uptimeNanoseconds
         let ms = now > start ? Double(now - start) / 1_000_000 : 0
         let line = String(format: "%.0fms %@\n", ms, label)
-        let path = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/PiDesk/perf.log")
         let fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
         if fd >= 0 {
             _ = line.withCString { write(fd, $0, strlen($0)) }

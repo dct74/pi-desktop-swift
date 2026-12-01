@@ -6,6 +6,7 @@ import SwiftUI
 enum PiDeskMain {
     static func run() {
         Perf.begin()
+        Perf.prepareRawPath()
         Perf.mark("run.enter")
         // AppKit waits 1s before showing a tooltip by default; this makes the
         // .help() tips appear almost immediately.
@@ -92,7 +93,10 @@ func installMainMenu(store: AppStore) {
     appMenu.addItem(settingsItem)
     appMenu.addItem(.separator())
     appMenu.addItem(withTitle: "Hide Pi Desk", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-    appMenu.addItem(withTitle: "Quit Pi Desk", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    let quitItem = NSMenuItem(title: "Quit Pi Desk", action: nil, keyEquivalent: "q")
+    quitItem.target = MenuActions.shared
+    quitItem.action = #selector(MenuActions.quitNow)
+    appMenu.addItem(quitItem)
     appMenuItem.submenu = appMenu
     mainMenu.addItem(appMenuItem)
 
@@ -150,15 +154,39 @@ final class MenuActions: NSObject {
     @objc func reloadSessions() { store?.refreshSessions() }
     @objc func newSession() { store?.startNewSession() }
     @objc func quitNow() {
-        Perf.mark("menu quit")
-        NSApp.terminate(nil)
-        Perf.mark("menu quit returned")
+        Perf.raw("menu quit")
+        performFastQuit()
     }
 }
 
 /// Set once the quit path has been entered, so a second ⌘Q cannot run it twice.
 @MainActor
 private var isTerminating = false
+
+/// Quits without going through AppKit's teardown.
+///
+/// `NSApp.terminate` walks the whole view tree (tens of thousands of views on a long
+/// transcript) before the process goes away — seconds on a busy session. A background
+/// watchdog cannot cut that short either: threads stop running as soon as the teardown
+/// starts (measured: a mark 20 ms after the watchdog was armed never got written). So the
+/// quit path stops pi, flushes the preferences and exits directly.
+@MainActor
+func performFastQuit() {
+    guard !isTerminating else { return }
+    isTerminating = true
+    Perf.raw("quit begin")
+    MenuActions.shared.store?.flushPendingWrites()
+
+    for pid in ChildProcessRegistry.snapshot() { kill(pid, SIGTERM) }
+    ChildProcessRegistry.terminateAll()
+    Perf.raw("children signalled")
+
+    // Preferences and the window frame are written asynchronously.
+    UserDefaults.standard.synchronize()
+    Perf.raw("defaults flushed")
+
+    _exit(0)
+}
 
 /// A SwiftUI sheet is its own window and swallows the ⌘Q key equivalent, so the
 /// app menu's Quit never fires while one is open (Settings, fork, preview,
@@ -169,37 +197,9 @@ func installQuitMonitor(onForceQuit: @escaping () -> Void) {
         let isQuit = event.modifierFlags.contains(.command)
             && event.charactersIgnoringModifiers?.lowercased() == "q"
         guard isQuit else { return event }
-
-        Perf.mark("cmd-q received")
-        guard !isTerminating else { return nil }
-        isTerminating = true
-
-        // Stop pi off the main thread: terminate() waits for the child and would
-        // otherwise stall the quit.
-        DispatchQueue.global(qos: .userInitiated).async(execute: onForceQuit)
-
-        // Arm the escape hatch *before* terminating. `NSApp.terminate` does not return
-        // quickly when the main thread gets stuck tearing down a big view tree, and the
-        // watchdog used to be scheduled after it — so it never ran, and the app sat on
-        // screen for as long as the teardown took.
-        // `_exit` rather than `exit`: exit runs atexit handlers and stdio flushes, which
-        // can block behind a lock the stuck main thread still holds.
-        // A plain thread, not GCD: once AppKit starts tearing down it calls `exit()`,
-        // and queued blocks stopped running — the watchdog never fired and the app sat
-        // there for the length of the teardown.
-        let watchdog = Thread {
-            Thread.sleep(forTimeInterval: 0.2)
-            Perf.raw("watchdog fired")
-            ChildProcessRegistry.terminateAll()
-            Perf.raw("hard exit")
-            _exit(0)
-        }
-        watchdog.stackSize = 64 * 1024
-        watchdog.start()
-
-        Perf.mark("terminate")
-        NSApp.terminate(nil)
-        Perf.mark("terminate returned")
+        Perf.raw("cmd-q received")
+        onForceQuit()
+        Task { @MainActor in performFastQuit() }
         return nil
     }
 }

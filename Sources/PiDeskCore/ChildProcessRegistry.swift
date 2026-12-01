@@ -28,6 +28,13 @@ public enum ChildProcessRegistry {
         return pids.contains(pid)
     }
 
+    /// Pids only, so the quit watchdog can signal them without touching any lock later.
+    public static func snapshot() -> [Int32] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(pids)
+    }
+
     public static var count: Int {
         lock.lock()
         defer { lock.unlock() }
