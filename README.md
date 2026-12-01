@@ -198,6 +198,16 @@ Set `PI_DESK_DEBUG=1` as well to also get the RPC traffic log on stderr.
 | ⌘R | Reload the session list |
 | `/` | Slash command palette (in the composer) |
 
+## Known issues
+
+- Switching sessions paints one frame of the new transcript at the previous session's scroll
+  offset before the pin lands. `DispatchQueue` hops were removed, the pin was made
+  synchronous in the update, the settle was shortened to one confirmation and
+  `.defaultScrollAnchor(.bottom)` was tried — the anchor did not help and was reverted
+  because it also pulls the viewport down while a reply streams. A fix needs the scroll
+  position to be part of the content swap, e.g. an `NSTableView` (attempt in v0.9.0, reverted
+  for measurement loops in automatic row heights).
+
 ## Roadmap
 
 - packages pane (list/install/remove pi packages from the app)
