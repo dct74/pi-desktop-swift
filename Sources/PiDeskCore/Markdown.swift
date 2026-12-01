@@ -13,10 +13,42 @@ public enum MarkdownBlock: Equatable, Sendable {
 /// Splits assistant output into prose and fenced code blocks. Deliberately small:
 /// the UI renders prose with `AttributedString(markdown:)` and code with its own
 /// highlighted view, so all this needs to do is find the fences.
+/// Bounded memo for the markdown parses. A scrolling transcript asks for the same string
+/// dozens of times per second; NSCache evicts under memory pressure by itself.
+public final class ParseCache<Value: AnyObject>: @unchecked Sendable {
+    private let cache = NSCache<NSString, Box<Value>>()
+
+    public init(limit: Int) {
+        cache.countLimit = limit
+    }
+
+    public func value(_ key: String) -> Value? {
+        cache.object(forKey: key as NSString)?.value
+    }
+
+    public func store(_ value: Value, for key: String) {
+        cache.setObject(Box(value), forKey: key as NSString)
+    }
+
+    final class Box<T>: NSObject {
+        let value: T
+        init(_ value: T) { self.value = value }
+    }
+}
+
 public enum MarkdownSplitter {
     /// Splits assistant output into blocks the UI can style: fenced code,
     /// tables, ATX headings, bullet/numbered lists, quotes and plain prose.
+    private static let splitCache = ParseCache<NSArray>(limit: 300)
+
     public static func split(_ text: String) -> [MarkdownBlock] {
+        if let cached = splitCache.value(text) as? [MarkdownBlock] { return cached }
+        let blocks = splitUncached(text)
+        splitCache.store(blocks as NSArray, for: text)
+        return blocks
+    }
+
+    static func splitUncached(_ text: String) -> [MarkdownBlock] {
         guard !text.isEmpty else { return [] }
 
         var blocks: [MarkdownBlock] = []
@@ -324,7 +356,17 @@ public enum CodeHighlighter {
         c >= 48 && c <= 57
     }
 
+    private static let spanCache = ParseCache<NSArray>(limit: 120)
+
     public static func spans(in code: String, language: String?) -> [HighlightSpan] {
+        let key = "\(language ?? "-")\u{0}\(code)"
+        if let cached = spanCache.value(key) as? [HighlightSpan] { return cached }
+        let spans = computeSpans(in: code, language: language)
+        spanCache.store(spans as NSArray, for: key)
+        return spans
+    }
+
+    static func computeSpans(in code: String, language: String?) -> [HighlightSpan] {
         let rules = rules(for: language)
         let text = code as NSString
         var spans: [HighlightSpan] = []

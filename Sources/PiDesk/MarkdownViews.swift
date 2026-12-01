@@ -67,12 +67,21 @@ struct MarkdownText: View {
         }
     }
 
+    /// Parsing is memoised: the transcript asks again on every layout pass, and scrolling
+    /// re-lays every visible row.
+    private static let parseCache = ParseCache<NSAttributedString>(limit: 400)
+
     static func attributed(_ markdown: String) -> AttributedString {
+        if let cached = parseCache.value(markdown) {
+            return AttributedString(cached)
+        }
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace,
             failurePolicy: .returnPartiallyParsedIfPossible
         )
-        return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+        let parsed = (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+        parseCache.store(NSAttributedString(parsed), for: markdown)
+        return parsed
     }
 
     private static func headingSize(_ level: Int) -> CGFloat {
@@ -137,6 +146,9 @@ struct LinkTextView: NSViewRepresentable {
     func updateNSView(_ textView: NSTextView, context: Context) {
         textView.textStorage?.setAttributedString(attributed())
         textView.invalidateIntrinsicContentSize()
+        // Cursor rects are computed from the text storage: without this the ones AppKit
+        // registered before the text arrived stay empty and the links show an arrow.
+        textView.window?.invalidateCursorRects(for: textView)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
@@ -172,6 +184,52 @@ struct LinkTextView: NSViewRepresentable {
 }
 
 private final class LinkTextViewClass: NSTextView {
+    private var linkTracking: NSTrackingArea?
+
+    /// Cursor rects alone were not reliable inside the SwiftUI host, so the cursor is also
+    /// driven from the pointer position.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let linkTracking { removeTrackingArea(linkTracking) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        linkTracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        applyCursor(at: convert(event.locationInWindow, from: nil))
+        super.mouseMoved(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        applyCursor(at: convert(event.locationInWindow, from: nil))
+    }
+
+    private func applyCursor(at point: NSPoint) {
+        if link(at: point) {
+            NSCursor.pointingHand.set()
+        } else {
+            NSCursor.iBeam.set()
+        }
+    }
+
+    private func link(at point: NSPoint) -> Bool {
+        guard let layoutManager, let container = textContainer, let storage = textStorage else { return false }
+        let inContainer = NSPoint(x: point.x - textContainerInset.width, y: point.y - textContainerInset.height)
+        let index = layoutManager.characterIndex(
+            for: inContainer,
+            in: container,
+            fractionOfDistanceBetweenInsertionPoints: nil
+        )
+        guard index < storage.length else { return false }
+        return storage.attribute(.link, at: index, effectiveRange: nil) != nil
+    }
+
     override func resetCursorRects() {
         super.resetCursorRects()
         textStorage?.enumerateAttribute(.link, in: NSRange(location: 0, length: textStorage?.length ?? 0)) { value, range, _ in
