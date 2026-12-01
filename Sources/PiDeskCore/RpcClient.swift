@@ -46,7 +46,16 @@ public final class RpcClient: @unchecked Sendable {
     private var process: Process?
     private var stdinHandle: FileHandle?
     private var buffer = Data()
-    private var pending: [String: (Result<JsonObject, Error>) -> Void] = [:]
+    private struct Pending {
+        let deadline: DispatchTime
+        let command: String
+        let timeout: TimeInterval
+        let finish: (Result<JsonObject, Error>) -> Void
+    }
+
+    private var pending: [String: Pending] = [:]
+    private let writeLock = NSLock()
+    private var sweeper: DispatchSourceTimer?
     private var requestCounter = 0
     private var closed = false
 
@@ -145,6 +154,7 @@ public final class RpcClient: @unchecked Sendable {
         self.stdinHandle = stdinPipe.fileHandleForWriting
         self.closed = false
         ChildProcessRegistry.register(process.processIdentifier)
+        startSweeper()
     }
 
     public func stop() {
@@ -160,8 +170,10 @@ public final class RpcClient: @unchecked Sendable {
         pending.removeAll()
         lock.unlock()
 
-        for (_, completion) in waiting {
-            completion(.failure(RpcError.notRunning))
+        sweeper?.cancel()
+        sweeper = nil
+        for (_, entry) in waiting {
+            entry.finish(.failure(RpcError.notRunning))
         }
         if let running, running.isRunning {
             running.terminate()
@@ -199,11 +211,11 @@ public final class RpcClient: @unchecked Sendable {
                 finish(.failure(RpcError.notRunning))
                 return
             }
-            pending[id] = finish
+            pending[id] = Pending(deadline: .now() + timeout, command: type, timeout: timeout, finish: finish)
             lock.unlock()
 
             do {
-                try stdinHandle.write(contentsOf: line)
+                try write(line, to: stdinHandle)
             } catch {
                 lock.lock()
                 pending.removeValue(forKey: id)
@@ -212,13 +224,7 @@ public final class RpcClient: @unchecked Sendable {
                 return
             }
 
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
-                guard let self else { return }
-                self.lock.lock()
-                let completion = self.pending.removeValue(forKey: id)
-                self.lock.unlock()
-                completion?(.failure(RpcError.timedOut(command: type, seconds: timeout)))
-            }
+
         }
     }
 
@@ -227,12 +233,45 @@ public final class RpcClient: @unchecked Sendable {
     public func send(_ record: JsonObject) throws {
         let line = try encodeLine(record)
         lock.lock()
-        defer { lock.unlock() }
-        guard let stdinHandle, !closed else { throw RpcError.notRunning }
-        try stdinHandle.write(contentsOf: line)
+        let handle = stdinHandle
+        let isClosed = closed
+        lock.unlock()
+        guard let handle, !isClosed else { throw RpcError.notRunning }
+        try write(line, to: handle)
+    }
+
+    /// Pipe writes are serialised on their own lock: holding `lock` across a write that
+    /// can block (a full pipe while pi is busy) would also stop the reader thread from
+    /// ingesting responses.
+    private func write(_ line: Data, to handle: FileHandle) throws {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        try handle.write(contentsOf: line)
     }
 
     // MARK: - Internals
+
+    /// One timer for every pending request instead of a `asyncAfter` per request: a busy
+    /// session used to leave dozens of them queued.
+    private func startSweeper() {
+        sweeper?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + 0.25, repeating: 0.25, leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in self?.sweepTimeouts() }
+        timer.resume()
+        sweeper = timer
+    }
+
+    private func sweepTimeouts() {
+        let now = DispatchTime.now()
+        lock.lock()
+        let expired = pending.filter { $0.value.deadline < now }
+        for (id, _) in expired { pending.removeValue(forKey: id) }
+        lock.unlock()
+        for (_, entry) in expired {
+            entry.finish(.failure(RpcError.timedOut(command: entry.command, seconds: entry.timeout)))
+        }
+    }
 
     private func nextRequestId() -> String {
         lock.lock()
@@ -289,9 +328,9 @@ public final class RpcClient: @unchecked Sendable {
         if object["type"] as? String == "response", let id = object["id"] as? String {
             RpcClient.debug("response id=\(id) pending=\(pending.count)")
             lock.lock()
-            let completion = pending.removeValue(forKey: id)
+            let entry = pending.removeValue(forKey: id)
             lock.unlock()
-            guard let completion else { return }
+            guard let completion = entry?.finish else { return }
 
             if object["success"] as? Bool == false {
                 let message = object["error"] as? String ?? "unknown error"
@@ -317,8 +356,8 @@ public final class RpcClient: @unchecked Sendable {
         pending.removeAll()
         lock.unlock()
 
-        for (_, completion) in waiting {
-            completion(.failure(RpcError.notRunning))
+        for (_, entry) in waiting {
+            entry.finish(.failure(RpcError.notRunning))
         }
         onClose?("pi exited with status \(status)")
     }

@@ -28,6 +28,9 @@ public final class PiSessionController {
     private var client: RpcClient?
     private var prebuiltClient: RpcClient?
     private var streamingText = ""
+    private lazy var deltas = DeltaCoalescer { [weak self] text in
+        self?.emit(.textDelta(text))
+    }
 
     public init(binary: PiBinary, workingDirectory: URL = URL(fileURLWithPath: NSHomeDirectory())) {
         self.binary = binary
@@ -89,6 +92,7 @@ public final class PiSessionController {
 
     public func switchSession(path: URL) async throws {
         streamingText = ""
+        deltas.discard()
         _ = try await requireClient().request("switch_session", ["sessionPath": path.path])
         emit(.sessionChanged)
     }
@@ -213,6 +217,7 @@ public final class PiSessionController {
         switch type {
         case "agent_start":
             streamingText = ""
+            deltas.discard()
             emit(.agentStarted)
 
         case "message_update":
@@ -223,7 +228,7 @@ public final class PiSessionController {
             case "text_delta":
                 if let delta = payload["delta"] as? String {
                     streamingText += delta
-                    emit(.textDelta(delta))
+                    deltas.append(delta)
                 }
             case "thinking_delta":
                 if let delta = payload["delta"] as? String {
@@ -237,6 +242,7 @@ public final class PiSessionController {
             streamingText = ""
 
         case "agent_end":
+            deltas.flush()
             emit(.agentFinished)
 
         case "queue_update":

@@ -98,3 +98,76 @@ struct ChildProcessRegistryTests {
         )
     }
 }
+
+@Suite("delta coalescing")
+struct DeltaCoalescerTests {
+    @Test("deltas are batched, and flush delivers the tail immediately")
+    func batches() async throws {
+        let box = Box()
+        let coalescer = DeltaCoalescer(interval: 0.05) { text in box.append(text) }
+
+        for i in 0..<50 { coalescer.append("x\(i) ") }
+        try await Task.sleep(nanoseconds: 150_000_000)
+
+        let batched = box.values
+        #expect(!batched.isEmpty)
+        #expect(batched.count < 50, "50 deltas should arrive in a handful of batches")
+        #expect(batched.joined().contains("x49"), "the last delta must be delivered")
+
+        coalescer.append("tail")
+        coalescer.flush()
+        #expect(box.values.last == "tail")
+    }
+
+    @Test("an empty append never schedules a delivery")
+    func ignoresEmpty() async throws {
+        let box = Box()
+        let coalescer = DeltaCoalescer(interval: 0.02) { text in box.append(text) }
+        coalescer.append("")
+        coalescer.flush()
+        #expect(box.values.isEmpty)
+    }
+
+    private final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String] = []
+        var values: [String] {
+            lock.lock(); defer { lock.unlock() }
+            return storage
+        }
+        func append(_ text: String) {
+            lock.lock(); storage.append(text); lock.unlock()
+        }
+    }
+}
+
+@Suite("pending timeouts")
+struct PendingTimeoutTests {
+    @Test("a request that pi never answers fails with its own command name")
+    func sweepsExpiredRequests() async throws {
+        let script = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/fake-pi-silent.py")
+        guard FileManager.default.fileExists(atPath: script.path) else { return }
+
+        let client = RpcClient(
+            executable: URL(fileURLWithPath: "/usr/bin/python3"),
+            workingDirectory: URL(fileURLWithPath: NSTemporaryDirectory()),
+            baseArguments: [],
+            extraArguments: [script.path]
+        )
+        try client.start()
+        defer { client.stop() }
+
+        do {
+            _ = try await client.request("get_state", timeout: 0.3)
+            Issue.record("expected a timeout")
+        } catch let error as RpcError {
+            guard case let .timedOut(command, _) = error else {
+                Issue.record("wrong error: \(error)")
+                return
+            }
+            #expect(command == "get_state")
+        }
+    }
+}
