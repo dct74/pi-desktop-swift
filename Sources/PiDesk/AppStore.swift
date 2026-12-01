@@ -19,6 +19,9 @@ final class AppStore: ObservableObject {
     @Published private(set) var visibleRowCount = 60
     /// Bumped whenever the visible tail changes, so the list can follow it.
     @Published private(set) var scrollAnchorId = 0
+    /// Target for SwiftUI's `scrollPosition`: the bottom sentinel, tagged with the
+    /// anchor generation so each request is a *new* id and always scrolls.
+    @Published var scrollTargetID: String?
     static let pageSize = 60
 
     /// Timeline rows for the current transcript (workflows folded, results attached).
@@ -42,6 +45,12 @@ final class AppStore: ObservableObject {
         rows = TimelineBuilder.build(newMessages)
     }
 
+    /// Ask the transcript to scroll to its end.
+    func pinTranscriptToBottom() {
+        scrollAnchorId += 1
+        scrollTargetID = "bottom-\(scrollAnchorId)"
+    }
+
     func loadEarlierRows() {
         guard hiddenRowCount > 0 else { return }
         visibleRowCount += Self.pageSize
@@ -49,7 +58,7 @@ final class AppStore: ObservableObject {
 
     /// Called after the list has paged so the view can re-anchor.
     func noteContentChanged() {
-        scrollAnchorId += 1
+        pinTranscriptToBottom()
     }
 
     func resetPaging() {
@@ -280,7 +289,7 @@ final class AppStore: ObservableObject {
         do {
             try await controller.switchSession(path: session.path)
             setMessages(try await controller.messages())
-            scrollAnchorId += 1
+            pinTranscriptToBottom()
             await refreshState()
             status = session.cwd
         } catch {
@@ -335,7 +344,7 @@ final class AppStore: ObservableObject {
         // bare append would stay invisible until the transcript reloaded.
         setMessages(messages + [ChatMessage(id: "local-\(UUID().uuidString)", role: .user, text: composed)])
         // The transcript is about to grow: pin it or the new message sits below the fold.
-        scrollAnchorId += 1
+        pinTranscriptToBottom()
 
         let steer = sendAsSteer
         Task {
@@ -1167,7 +1176,7 @@ final class AppStore: ObservableObject {
         case let .textDelta(delta):
             // Follow the reply as it streams: a single bump on the first delta left
             // everything after it below the fold.
-            scrollAnchorId += 1
+            pinTranscriptToBottom()
             streamingText += delta
 
         case .thinkingDelta:
@@ -1216,7 +1225,7 @@ final class AppStore: ObservableObject {
                 await reloadMessages()
                 // The finished reply is new content at the end of the transcript;
                 // without this the view stayed where it was.
-                scrollAnchorId += 1
+                pinTranscriptToBottom()
                 await refreshState()
                 refreshSessions()
             }

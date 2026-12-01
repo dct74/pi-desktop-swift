@@ -292,12 +292,11 @@ private struct NoticeRow: View {
 private struct MessageList: View {
     @ObservedObject var store: AppStore
 
+    private var bottomID: String { "bottom-\(store.scrollAnchorId)" }
+
     var body: some View {
         scrollContent
-            .onAppear { TranscriptScroller.shared.pinToBottom() }
-            .onChange(of: store.scrollAnchorId) { _, _ in
-                TranscriptScroller.shared.pinToBottom()
-            }
+            .onAppear { store.pinTranscriptToBottom() }
     }
 
     private var streamingAnchor: String { "streaming-row" }
@@ -361,19 +360,24 @@ private struct MessageList: View {
                     }
                     .id(workingAnchor)
                 }
+                Color.clear
+                    .frame(height: 1)
+                    .id(bottomID)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
             .overlay(alignment: .topLeading) {
-                ThemedScrollArea(
-                    background: .textBackgroundColor,
-                    knob: NSColor.tertiaryLabelColor,
-                    onResolve: { TranscriptScroller.shared.adopt($0) }
-                )
-                .frame(width: 0, height: 0)
+                ThemedScrollArea(background: .textBackgroundColor, knob: NSColor.tertiaryLabelColor)
+                    .frame(width: 0, height: 0)
             }
         }
+        // SwiftUI does the scrolling: the AppKit clip-view moves left the lazy stack
+        // rendering stale content (the pane went white until the scroller was dragged).
+        .scrollPosition(id: Binding(
+            get: { store.scrollTargetID },
+            set: { store.scrollTargetID = $0 }
+        ), anchor: .bottom)
         .background(Color(nsColor: .textBackgroundColor))
     }
 }
