@@ -187,6 +187,13 @@ func performFastQuit() {
     // Preferences and the window frame are written asynchronously.
     UserDefaults.standard.synchronize()
     Perf.raw("quit.defaults")
+
+    // A helper process records when this one is really gone, so the log can be compared
+    // with what was on screen.
+    Perf.spawnDeathWatcher()
+    // Get the window off screen first: the art of the exit should not wait for anything.
+    for window in NSApp.windows { window.orderOut(nil) }
+    Perf.raw("quit.windowsHidden")
     _exit(0)
 }
 

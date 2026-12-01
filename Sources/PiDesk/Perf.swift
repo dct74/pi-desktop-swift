@@ -60,6 +60,24 @@ enum Perf {
         thread.start()
     }
 
+    /// Records, from outside this process, when the app process actually disappears.
+    /// Without it "the log ends but the icon was still there" cannot be told apart from
+    /// "the log ends and the process was gone".
+    static func spawnDeathWatcher() {
+        guard !path.isEmpty else { return }
+        let pid = getpid()
+        let script = """
+        while kill -0 \(pid) 2>/dev/null; do sleep 0.02; done
+        printf '%s watcher.gone\n' "$(date +%s.%N)" >> '\(path)'
+        """
+        var argv: [UnsafeMutablePointer<CChar>?] = [
+            strdup("/bin/sh"), strdup("-c"), strdup(script), nil
+        ]
+        var childPid = pid_t(0)
+        posix_spawn(&childPid, "/bin/sh", nil, nil, &argv, environ)
+        argv.forEach { free($0) }
+    }
+
     /// Where the app came from — a terminal launch and a Finder launch differ in ways that
     /// matter for quitting (parent process, inherited environment, stdio).
     static func logLaunchContext() {
