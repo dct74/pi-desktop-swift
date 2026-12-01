@@ -258,15 +258,21 @@ private struct MessageList: View {
             scrollContent
                 .onAppear { scrollToBottom(proxy, animated: false) }
                 .onChange(of: store.scrollAnchorId) { _, _ in
-                    scrollToBottom(proxy, animated: true)
+                    // Streaming bumps the anchor for every delta; animating each one
+                    // would fight itself.
+                    scrollToBottom(proxy, animated: !store.isStreaming)
                 }
         }
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool) {
-        let anchor = store.notices.last?.id.uuidString
-            ?? store.visibleRows.last?.id
-            ?? (store.streamingText.isEmpty ? nil : streamingAnchor)
+        // While a run is going, the indicator is the last thing in the list: pinning
+        // that keeps the growing reply above it instead of sliding out of view.
+        let anchor = store.isStreaming
+            ? workingAnchor
+            : (store.notices.last?.id.uuidString
+                ?? store.visibleRows.last?.id
+                ?? (store.streamingText.isEmpty ? nil : streamingAnchor))
         guard let anchor else { return }
         DispatchQueue.main.async {
             if animated {
@@ -278,6 +284,7 @@ private struct MessageList: View {
     }
 
     private var streamingAnchor: String { "streaming-row" }
+    private var workingAnchor: String { "working-row" }
 
     private var scrollContent: some View {
         ScrollView {
@@ -333,6 +340,7 @@ private struct MessageList: View {
                         ProgressView().controlSize(.small)
                         Text("pi is working…").font(AppFont.ui(11)).foregroundStyle(.secondary)
                     }
+                    .id(workingAnchor)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,6 +351,9 @@ private struct MessageList: View {
                     .frame(width: 0, height: 0)
             }
         }
+        // Pins the newest content when the transcript grows, and keeps chat-like
+        // behaviour when the whole list already fits.
+        .defaultScrollAnchor(.bottom)
         .background(Color(nsColor: .textBackgroundColor))
     }
 }

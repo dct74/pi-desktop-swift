@@ -90,6 +90,22 @@ func installMainMenu(store: AppStore) {
 
     let viewMenuItem = NSMenuItem()
     let viewMenu = NSMenu(title: "View")
+    // Without an Edit menu the standard text shortcuts (Cmd-V, Cmd-C, Cmd-A, Cmd-Z)
+    // never reach the responder chain: macOS dispatches them through these items.
+    let editMenuItem = NSMenuItem()
+    let editMenu = NSMenu(title: "Edit")
+    editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+    let redoItem = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+    redoItem.keyEquivalentModifierMask = [.command, .shift]
+    editMenu.addItem(redoItem)
+    editMenu.addItem(.separator())
+    editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editMenuItem.submenu = editMenu
+    mainMenu.addItem(editMenuItem)
+
     let terminalItem = NSMenuItem(title: "Toggle Terminal", action: nil, keyEquivalent: "j")
     terminalItem.target = MenuActions.shared
     terminalItem.action = #selector(MenuActions.toggleTerminal)

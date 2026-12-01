@@ -1159,9 +1159,9 @@ final class AppStore: ObservableObject {
             streamingText = ""
 
         case let .textDelta(delta):
-            if streamingText.isEmpty {
-                scrollAnchorId += 1
-            }
+            // Follow the reply as it streams: a single bump on the first delta left
+            // everything after it below the fold.
+            scrollAnchorId += 1
             streamingText += delta
 
         case .thinkingDelta:
@@ -1208,6 +1208,9 @@ final class AppStore: ObservableObject {
             streamingText = ""
             Task {
                 await reloadMessages()
+                // The finished reply is new content at the end of the transcript;
+                // without this the view stayed where it was.
+                scrollAnchorId += 1
                 await refreshState()
                 refreshSessions()
             }
