@@ -72,6 +72,8 @@ enum PiDeskMain {
         )
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
+        BackgroundActivity.shared.startBase()
+        WakeRefresh.install { store.refreshAfterWake() }
         Perf.mark("before run loop")
         app.run()
         Perf.mark("after run loop")

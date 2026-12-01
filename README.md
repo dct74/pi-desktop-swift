@@ -150,6 +150,18 @@ family, or System) and a size. One size setting scales every hard-coded size in
 the app, so the chrome and the transcript stay proportional; conversation sizing
 also covers Markdown, code blocks and the AppKit-rendered paragraph views.
 
+## Background behaviour
+
+Locking the screen or turning the display off does not suspend the app — macOS keeps it
+running — and Pi Desk holds a `beginActivity` for its lifetime so App Nap does not
+coalesce timers or throttle I/O while nobody is watching. While a pi turn is in progress
+it additionally holds `.userInitiated`, which keeps the machine from idle-sleeping until
+the turn ends. When the display wakes, the screen is unlocked or the app becomes active
+again, the transcript, state and usage figures are re-read.
+
+Closing the window still quits the app (and stops pi) — there is no dockless background
+mode.
+
 ## Profiling launch and quit
 
 Start the app with `PI_DESK_PERF=1` and it appends timestamped milestones to

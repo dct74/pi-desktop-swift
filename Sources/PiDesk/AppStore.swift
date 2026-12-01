@@ -141,7 +141,13 @@ final class AppStore: ObservableObject {
         objectWillChange.send()
     }
     @Published private(set) var streamingText = ""
-    @Published private(set) var isStreaming = false
+    @Published private(set) var isStreaming = false {
+        didSet {
+            guard oldValue != isStreaming else { return }
+            let running = isStreaming
+            Task { @MainActor in BackgroundActivity.shared.setRunning(running) }
+        }
+    }
     @Published private(set) var status = ""
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var modelLabel = ""
@@ -331,6 +337,18 @@ final class AppStore: ObservableObject {
     private var sessionSnapshotURL: URL {
         URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Application Support/PiDesk/sessions.json")
+    }
+
+    /// Called after the display wakes or the screen unlocks: a run may have finished (or
+    /// produced a lot) while the UI was not updating.
+    func refreshAfterWake() {
+        Perf.mark("wake refresh")
+        Task {
+            await refreshState()
+            await reloadMessages()
+            refreshUsage(forceBalance: true)
+            refreshSessions()
+        }
     }
 
     func refreshSessions() {
