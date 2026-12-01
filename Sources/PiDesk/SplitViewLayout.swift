@@ -31,7 +31,6 @@ enum SplitViewLayout {
                 // The session column is the one whose origin is the split view's
                 // leading edge, not the detail column beside it.
                 guard let sidebar = split.subviews
-                    .compactMap({ $0 as? NSView })
                     .filter({ $0.frame.minX <= 1 })
                     .max(by: { $0.frame.width < $1.frame.width })
                 else { return }

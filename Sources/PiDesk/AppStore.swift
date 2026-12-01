@@ -253,12 +253,9 @@ final class AppStore: ObservableObject {
         balanceTask = nil
         let controller = self.controller
         self.controller = nil
-        guard let controller else { return }
-        DispatchQueue.global(qos: .userInitiated).async {
-            Perf.mark("child stop start")
-            controller.stop()
-            Perf.mark("child stop done")
-        }
+        Perf.raw("child stop start")
+        controller?.stop()
+        Perf.raw("child stop done")
     }
 
     func bootstrap() {
@@ -349,6 +346,13 @@ final class AppStore: ObservableObject {
             refreshUsage(forceBalance: true)
             refreshSessions()
         }
+    }
+
+    /// Cheaper path for plain app switches: re-reading a 90 MB session list on every
+    /// activation is a scan nobody asked for.
+    func refreshAfterActivation() {
+        guard !isStreaming else { return }
+        Task { await refreshState() }
     }
 
     func refreshSessions() {
@@ -1311,6 +1315,7 @@ final class AppStore: ObservableObject {
             // multi-line output commands like /skill-hub produce.
             status = message
             notices.append(Notice(text: message, level: level))
+            if notices.count > 40 { notices.removeFirst(notices.count - 40) }
 
         case let .status(text):
             status = text
@@ -1337,9 +1342,6 @@ final class AppStore: ObservableObject {
 
         case .sessionChanged:
             Task { await refreshState() }
-
-        case let .status(message):
-            status = message
 
         case let .closed(reason):
             isStreaming = false

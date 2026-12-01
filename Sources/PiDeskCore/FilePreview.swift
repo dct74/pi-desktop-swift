@@ -43,7 +43,7 @@ public struct FilePreview: Identifiable, Sendable, Equatable {
             id: id,
             path: path,
             text: text,
-            truncated: (size ?? 0) > data.count,
+            truncated: size > data.count,
             isBinary: false,
             error: nil
         )

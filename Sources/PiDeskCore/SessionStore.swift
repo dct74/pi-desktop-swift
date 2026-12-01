@@ -41,7 +41,9 @@ public struct SessionSummary: Identifiable, Equatable, Sendable, Codable {
 /// Scans `~/.pi/agent/sessions` the way `pi -r` does: every `.jsonl` file is read
 /// in full, because a rename (`/name`) is appended as a `session_info` entry at
 /// the end of the transcript. Results are memoised by (path, size, mtime).
-public final class SessionStore {
+/// The cache is lock-guarded and the scan only touches its own locals, so the background
+/// scan and the caller can share one instance.
+public final class SessionStore: @unchecked Sendable {
     private struct CacheEntry {
         let size: Int64
         let modified: Date

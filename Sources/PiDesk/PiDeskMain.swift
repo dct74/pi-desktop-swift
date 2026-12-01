@@ -73,7 +73,10 @@ enum PiDeskMain {
         app.delegate = delegate
         app.activate(ignoringOtherApps: true)
         BackgroundActivity.shared.startBase()
-        WakeRefresh.install { store.refreshAfterWake() }
+        WakeRefresh.install(
+            onWake: { store.refreshAfterWake() },
+            onActivation: { store.refreshAfterActivation() }
+        )
         Perf.mark("before run loop")
         app.run()
         Perf.mark("after run loop")
@@ -220,7 +223,7 @@ func installQuitMonitor(onForceQuit: @escaping () -> Void) {
         guard isQuit else { return event }
         Perf.raw("cmd-q received")
         onForceQuit()
-        Task { @MainActor in performFastQuit() }
+        performFastQuit()
         return nil
     }
 }

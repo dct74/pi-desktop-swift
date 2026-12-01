@@ -46,12 +46,15 @@ final class BackgroundActivity {
 /// nobody was watching, and the transcript can be far behind.
 @MainActor
 enum WakeRefresh {
-    static func install(handler: @escaping @MainActor () -> Void) {
+    static func install(
+        onWake: @escaping @MainActor () -> Void,
+        onActivation: @escaping @MainActor () -> Void
+    ) {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { _ in
                 Perf.mark("wake \(name.rawValue)")
-                MainActor.assumeIsolated { handler() }
+                MainActor.assumeIsolated { onWake() }
             }
         }
         // Screen unlock has no first-class notification; this distributed one is what
@@ -62,14 +65,14 @@ enum WakeRefresh {
             queue: .main
         ) { _ in
             Perf.mark("wake unlock")
-            MainActor.assumeIsolated { handler() }
+            MainActor.assumeIsolated { onWake() }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
             queue: .main
         ) { _ in
-            MainActor.assumeIsolated { handler() }
+            MainActor.assumeIsolated { onActivation() }
         }
     }
 }

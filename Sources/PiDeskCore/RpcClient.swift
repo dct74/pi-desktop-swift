@@ -30,7 +30,9 @@ public enum RpcError: LocalizedError {
 /// Commands go out with a client-side `id`; responses come back with the same
 /// id. Everything else on stdout is a session event and is handed to `onEvent`
 /// on a background queue.
-public final class RpcClient {
+/// Shared state (`buffer`, `pending`, `process`, `stdinHandle`) is guarded by `lock`, so
+/// the reader thread, the request timeouts and the caller can use it concurrently.
+public final class RpcClient: @unchecked Sendable {
     public var onEvent: ((JsonObject) -> Void)?
     public var onClose: ((String) -> Void)?
     public var onStderr: ((String) -> Void)?

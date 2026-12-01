@@ -164,16 +164,20 @@ mode.
 
 ## Profiling launch and quit
 
-Start the app with `PI_DESK_PERF=1` and it appends timestamped milestones to
-`~/Library/Logs/PiDesk/perf.log` (plus stderr):
+Every launch and quit appends milestones to `~/Library/Logs/PiDesk/perf.log`, one
+`<epoch seconds> +<ms since launch> <label>` per line (the file is reset past 256 KB):
 
-```bash
-PI_DESK_PERF=1 "/Applications/Pi Desk.app/Contents/MacOS/PiDesk"
-```
+| Label | Meaning |
+|---|---|
+| `launch ppid=<pid>(<name>) tty=<yes\|no>` | where the app came from — launchd + no tty means Finder |
+| `window shown`, `sessions from snapshot`, `sessions scan done` | startup phases |
+| `main.blocked <ms>` | the main queue took longer than 200 ms to answer a probe, i.e. a key press would look ignored |
+| `activity.base`, `activity.run started/ended` | the background activities held |
+| `cmd-q received` → `quit.*` | the fast quit path, step by step |
+| `appkit.shouldTerminate` / `appkit.willTerminate` | a quit that came from AppKit instead (logout, `osascript quit`) |
+| `watcher.gone` | written by a helper process once this one really disappeared |
 
-`run.enter` → `window shown` → `phase ready` → `sessions from snapshot` / `sessions
-shown` cover startup; `cmd-q received` → `terminate` → `shouldTerminate` →
-`willTerminate` → `hard exit` cover quitting. Without the variable nothing is written.
+Set `PI_DESK_DEBUG=1` as well to also get the RPC traffic log on stderr.
 
 ## Shortcuts
 

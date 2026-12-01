@@ -24,6 +24,7 @@ let package = Package(
             name: "PiDeskTests",
             dependencies: ["PiDeskCore"],
             path: "Tests/PiDeskTests",
+            exclude: ["Fixtures"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
