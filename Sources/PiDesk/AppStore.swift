@@ -21,14 +21,15 @@ final class AppStore: ObservableObject {
     @Published var sessions: [SessionSummary] = []
     @Published var messages: [ChatMessage] = []
     /// How many timeline rows are rendered; grows by `pageSize` when the top is reached.
-    @Published var visibleRowCount = 60
+    /// The transcript is not lazy, so this is the count that gets laid out on every pass.
+    @Published var visibleRowCount = 30
     /// Bumped whenever the visible tail changes, so the list can follow it.
     @Published var scrollAnchorId = 0
     /// Target for SwiftUI's `scrollPosition`: the bottom sentinel, tagged with the
     /// anchor generation so each request is a *new* id and always scrolls.
     @Published var scrollTargetID: String?
     var settleTask: Task<Void, Never>?
-    static let pageSize = 60
+    static let pageSize = 30
 
     /// Timeline rows for the current transcript (workflows folded, results attached).
     /// Rebuilt only when the transcript changes: it used to be computed on every
