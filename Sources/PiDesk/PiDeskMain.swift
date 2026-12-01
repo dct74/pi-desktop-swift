@@ -176,7 +176,12 @@ func performFastQuit() {
     guard !isTerminating else { return }
     isTerminating = true
     let store = MenuActions.shared.store
-    Perf.raw("quit.begin rows=\(store?.visibleRows.count ?? -1) streaming=\(store?.isStreaming == true ? 1 : 0)")
+    // A second instance with the same bundle id would keep the Dock tile alive, which is
+    // indistinguishable from "the app did not exit".
+    let instances = NSRunningApplication.runningApplications(
+        withBundleIdentifier: Bundle.main.bundleIdentifier ?? "dev.dct74.pidesk"
+    ).count
+    Perf.raw("quit.begin rows=\(store?.visibleRows.count ?? -1) streaming=\(store?.isStreaming == true ? 1 : 0) instances=\(instances)")
     store?.flushPendingWrites()
     Perf.raw("quit.flushed")
 
@@ -191,7 +196,12 @@ func performFastQuit() {
     // A helper process records when this one is really gone, so the log can be compared
     // with what was on screen.
     Perf.spawnDeathWatcher()
-    // Get the window off screen first: the art of the exit should not wait for anything.
+
+    // Tell the Dock/WindowServer to drop the tile now instead of waiting for the process
+    // to disappear on its own schedule: switching the activation policy is the public way
+    // to do that, and it is what made the icon linger for seconds after a hard exit.
+    NSApp.setActivationPolicy(.prohibited)
+    Perf.raw("quit.policyChanged")
     for window in NSApp.windows { window.orderOut(nil) }
     Perf.raw("quit.windowsHidden")
     _exit(0)
