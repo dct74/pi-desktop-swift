@@ -334,6 +334,8 @@ final class AppStore: ObservableObject {
         // Through setMessages: `rows` is the cached timeline the list renders, so a
         // bare append would stay invisible until the transcript reloaded.
         setMessages(messages + [ChatMessage(id: "local-\(UUID().uuidString)", role: .user, text: composed)])
+        // The transcript is about to grow: pin it or the new message sits below the fold.
+        scrollAnchorId += 1
 
         let steer = sendAsSteer
         Task {

@@ -72,30 +72,38 @@ private struct SessionSidebar: View {
             if store.sessions.isEmpty {
                 ContentUnavailableView("No sessions yet", systemImage: "tray", description: Text("Sessions from the terminal CLI appear here."))
             } else {
-                List(selection: $store.selectedSessionPath) {
-                    ForEach(grouped, id: \.project) { group in
-                        Section(group.project) {
+                // A ScrollView instead of a List: the sidebar list insets its rows by
+                // ~16pt, so a row tint could never reach the divider. Here the rows span
+                // the column exactly.
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        ForEach(grouped, id: \.project) { group in
+                            Text(group.project)
+                                .font(AppFont.ui(10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .padding(.horizontal, 9)
+                                .padding(.top, 10)
+                                .padding(.bottom, 2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             ForEach(group.sessions) { session in
                                 SessionRow(session: session, store: store)
-                                .tag(Optional(session.path))
-                                .contextMenu {
-                                    SessionContextMenu(store: store, session: session)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .listRowBackground(Color.clear)
-                                // The List's own selection never fires for these rows,
-                                // so the click sets the binding the row styling reads.
-                                .onTapGesture {
-                                    store.selectedSessionPath = session.path
-                                    Task { await store.open(session: session) }
-                                }
+                                    .contextMenu {
+                                        SessionContextMenu(store: store, session: session)
+                                    }
+                                    .onTapGesture {
+                                        store.selectedSessionPath = session.path
+                                        Task { await store.open(session: session) }
+                                    }
                             }
                         }
                     }
+                    .padding(.bottom, 8)
+                    .overlay(alignment: .topLeading) {
+                        ThemedScrollArea(background: .windowBackgroundColor, knob: NSColor.tertiaryLabelColor)
+                            .frame(width: 0, height: 0)
+                    }
                 }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }
@@ -119,15 +127,12 @@ private struct SessionRow: View {
                 .font(AppFont.ui(10.5))
                 .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 3)
-        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(isSelected
-                    ? Color.accentColor.opacity(0.20)
-                    : (isHovering ? Color.primary.opacity(0.08) : Color.clear))
-        )
+        .background(isSelected
+            ? Color.accentColor.opacity(0.20)
+            : (isHovering ? Color.primary.opacity(0.08) : Color.clear))
         .onHover { inside in
             if inside {
                 store.hoveredSessionPath = session.path
@@ -136,11 +141,6 @@ private struct SessionRow: View {
             }
         }
         .contentShape(Rectangle())
-        .background(alignment: .topLeading) {
-            // Zero-size probe: its superview chain leads to the List's NSScrollView.
-            ThemedScrollArea(background: .windowBackgroundColor, knob: NSColor.tertiaryLabelColor)
-                .frame(width: 0, height: 0)
-        }
     }
 }
 
