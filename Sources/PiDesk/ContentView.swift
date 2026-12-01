@@ -63,8 +63,15 @@ private struct SessionSidebar: View {
     private var grouped: [(project: String, sessions: [SessionSummary])] {
         let grouped = Dictionary(grouping: store.sessions) { $0.projectName }
         return grouped
-            .map { (project: $0.key, sessions: $0.value.sorted { $0.modified > $1.modified }) }
-            .sorted { $0.project < $1.project }
+            // Ties on `modified` are common (several sessions written in the same
+            // second). Without a tiebreaker the order changes between renders, so the
+            // row under the pointer and the row that ends up highlighted disagree.
+            .map {
+                (project: $0.key, sessions: $0.value.sorted {
+                    $0.modified == $1.modified ? $0.path.path < $1.path.path : $0.modified > $1.modified
+                })
+            }
+            .sorted { $0.project == $1.project ? false : $0.project < $1.project }
     }
 
     var body: some View {
@@ -72,41 +79,54 @@ private struct SessionSidebar: View {
             if store.sessions.isEmpty {
                 ContentUnavailableView("No sessions yet", systemImage: "tray", description: Text("Sessions from the terminal CLI appear here."))
             } else {
-                // A ScrollView instead of a List: the sidebar list insets its rows by
-                // ~16pt, so a row tint could never reach the divider. Here the rows span
-                // the column exactly.
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(grouped, id: \.project) { group in
-                            Text(group.project)
-                                .font(AppFont.ui(10.5, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .padding(.horizontal, 9)
-                                .padding(.top, 10)
-                                .padding(.bottom, 2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                List {
+                    ForEach(grouped, id: \.project) { group in
+                        Section(group.project) {
                             ForEach(group.sessions) { session in
                                 SessionRow(session: session, store: store)
                                     .contextMenu {
                                         SessionContextMenu(store: store, session: session)
                                     }
+                                    .listRowInsets(EdgeInsets())
+                                    // The row background covers the full row width, insets
+                                    // included, so the tint reaches the divider.
+                                    .listRowBackground(SessionRowBackground(
+                                        isSelected: store.selectedSessionPath == session.path,
+                                        isHovering: store.hoveredSessionPath == session.path
+                                    ))
+                                    .contentShape(Rectangle())
                                     .onTapGesture {
                                         store.selectedSessionPath = session.path
                                         Task { await store.open(session: session) }
                                     }
+                                    .onHover { inside in
+                                        if inside {
+                                            store.hoveredSessionPath = session.path
+                                        } else if store.hoveredSessionPath == session.path {
+                                            store.hoveredSessionPath = nil
+                                        }
+                                    }
                             }
                         }
                     }
-                    .padding(.bottom, 8)
-                    .overlay(alignment: .topLeading) {
-                        ThemedScrollArea(background: .windowBackgroundColor, knob: NSColor.tertiaryLabelColor)
-                            .frame(width: 0, height: 0)
-                    }
                 }
+                .listStyle(.sidebar)
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }
+    }
+}
+
+/// Painted by the List as the row background: spans the whole row, insets included.
+private struct SessionRowBackground: View {
+    let isSelected: Bool
+    let isHovering: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(isSelected
+                ? Color.accentColor.opacity(0.20)
+                : (isHovering ? Color.primary.opacity(0.08) : Color.clear))
     }
 }
 
@@ -130,16 +150,6 @@ private struct SessionRow: View {
         .padding(.vertical, 4)
         .padding(.horizontal, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isSelected
-            ? Color.accentColor.opacity(0.20)
-            : (isHovering ? Color.primary.opacity(0.08) : Color.clear))
-        .onHover { inside in
-            if inside {
-                store.hoveredSessionPath = session.path
-            } else if store.hoveredSessionPath == session.path {
-                store.hoveredSessionPath = nil
-            }
-        }
         .contentShape(Rectangle())
     }
 }
