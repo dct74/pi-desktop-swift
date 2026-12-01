@@ -141,10 +141,10 @@ struct MessageList: View {
             scrollContent
                 .onAppear { store.settleTranscriptAtBottom() }
                 .onChange(of: store.scrollAnchorId) { _, _ in
+                    // Applied inside the update, not on the next runloop: the transcript
+                    // was otherwise laid out at the previous session's offset for a beat.
                     guard let target = store.scrollTargetID else { return }
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(target, anchor: .bottom)
-                    }
+                    proxy.scrollTo(target, anchor: .bottom)
                 }
         }
     }

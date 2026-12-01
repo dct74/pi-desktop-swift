@@ -30,11 +30,13 @@ extension AppStore {
     /// wherever the document happened to end at that moment — a long session needed a
     /// lot of wheel scrolling afterwards. This repeats the request until the scroll view
     /// reports the bottom, without assuming a row or screen count.
-    func settleTranscriptAtBottom() {
+    /// `quick` is for a freshly opened session: the transcript was just replaced, so one
+    /// confirmation is enough and the view is not left mid-jump waiting for three.
+    func settleTranscriptAtBottom(quick: Bool = false) {
         Perf.raw("settle.start")
         settleTask?.cancel()
         settleTask = Task { @MainActor in
-            var settle = ScrollSettle()
+            var settle = ScrollSettle(stableChecksRequired: quick ? 1 : 3)
             for _ in 0..<20 {
                 if Task.isCancelled { return }
                 pinTranscriptToBottom()

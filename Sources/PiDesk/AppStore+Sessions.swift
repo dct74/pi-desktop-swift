@@ -20,7 +20,7 @@ extension AppStore {
             setMessages(try await controller.messages())
             pinTranscriptToBottom()
             await refreshState()
-            settleTranscriptAtBottom()
+            settleTranscriptAtBottom(quick: true)
             status = session.cwd
         } catch {
             status = error.localizedDescription
