@@ -144,6 +144,16 @@ final class AppStore: ObservableObject {
     @Published private(set) var slashDismissedFor: String?
     /// Extension commands, prompt templates and skills reported by pi.
     @Published private(set) var remoteCommands: [SlashCommand] = []
+    /// Messages pi's extensions pushed into the conversation (notifications from
+    /// `/skill-hub` and friends). They have no entry in the transcript pi stores, so
+    /// they live here until the session changes.
+    struct Notice: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let level: String
+    }
+
+    @Published private(set) var notices: [Notice] = []
     /// Tokens, context and cost of the open session.
     @Published private(set) var stats: SessionStats?
     /// DeepSeek account balance, refreshed on a timer like the TUI extension does.
@@ -259,6 +269,7 @@ final class AppStore: ObservableObject {
         guard currentSessionPath != session.path else { return }
         currentSessionPath = session.path
         selectedSessionPath = session.path
+        notices = []
         setMessages([])
         streamingText = ""
         isStreaming = false
@@ -282,6 +293,7 @@ final class AppStore: ObservableObject {
                 try await controller.newSession()
                 currentSessionPath = nil
                 selectedSessionPath = nil
+                notices = []
                 setMessages([])
                 streamingText = ""
                 resetPaging()
@@ -1173,8 +1185,11 @@ final class AppStore: ObservableObject {
                 }
             }
 
-        case let .extensionNotify(message, _):
+        case let .extensionNotify(message, level):
+            // Shown in the transcript as well: a one-line status would truncate the
+            // multi-line output commands like /skill-hub produce.
             status = message
+            notices.append(Notice(text: message, level: level))
 
         case let .status(text):
             status = text

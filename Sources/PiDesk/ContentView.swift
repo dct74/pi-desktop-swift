@@ -219,6 +219,37 @@ private struct ChatPane: View {
     }
 }
 
+/// Output from an extension notification: stays in the transcript, unlike the
+/// one-line status bar.
+private struct NoticeRow: View {
+    let notice: AppStore.Notice
+
+    private var tint: Color {
+        switch notice.level {
+        case "error": return .red
+        case "warning": return .orange
+        default: return .secondary
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label("pi", systemImage: "info.circle")
+                .font(AppFont.ui(9.5))
+                .foregroundStyle(tint)
+            Text(notice.text)
+                .font(AppFont.ui(10.5))
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 private struct MessageList: View {
     @ObservedObject var store: AppStore
 
@@ -233,7 +264,10 @@ private struct MessageList: View {
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool) {
-        guard let anchor = store.visibleRows.last?.id ?? (store.streamingText.isEmpty ? nil : streamingAnchor) else { return }
+        let anchor = store.notices.last?.id.uuidString
+            ?? store.visibleRows.last?.id
+            ?? (store.streamingText.isEmpty ? nil : streamingAnchor)
+        guard let anchor else { return }
         DispatchQueue.main.async {
             if animated {
                 withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(anchor, anchor: .bottom) }
@@ -281,6 +315,10 @@ private struct MessageList: View {
                             onPreview: { store.preview($0) }
                         )
                     }
+                }
+                ForEach(store.notices) { notice in
+                    NoticeRow(notice: notice)
+                        .id(notice.id.uuidString)
                 }
                 if !store.streamingText.isEmpty {
                     MessageRow(
