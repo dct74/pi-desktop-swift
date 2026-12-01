@@ -235,6 +235,10 @@ struct MessageList: View {
                 .frame(width: 0, height: 0)
             }
         }
+        // Anchors the viewport to the last row: when the transcript is replaced on a
+        // session switch, SwiftUI lays the new rows out at the bottom instead of the
+        // previous session's offset, which showed for a frame before the pin landed.
+        .defaultScrollAnchor(.bottom)
         .background(Color(nsColor: .textBackgroundColor))
     }
 }
