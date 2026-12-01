@@ -13,7 +13,7 @@ no Tauri.
 
 ## Why
 
-The Tauri shell ([dct74/pi-desktop](https://github.com/dct74/pi-desktop)) works, but every
+The Tauri shell ([dct74/pi-desktop](https://github.com/dct74/pi-desktop), now archived) works, but every
 session open pays for a WebView: ~170 MB resident, 16.6 MB bundle, 200–300 ms first paint.
 This project keeps the same runtime model (the real `pi` CLI does all the agent work) and
 drops the web layer:
