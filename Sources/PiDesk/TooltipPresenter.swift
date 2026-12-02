@@ -71,11 +71,15 @@ final class TooltipPresenter {
         // Anchored to the hovered view (its rect in screen coordinates), not to the
         // pointer: hovering a toolbar icon from below and from the side used to place the
         // tip at two different heights, because the pointer sits in a different spot.
+        // Horizontal: follow the pointer (toolbar buttons report a stretched frame — the
+        // whole bar — so centring under it would be far off). Vertical: always the hovered
+        // view's bottom edge, so the tip sits at the same height whether the pointer came
+        // from below, above or the side.
         let pointer = NSEvent.mouseLocation
-        let target = anchor ?? NSRect(x: pointer.x, y: pointer.y, width: 0, height: 0)
+        let bottom = (anchor?.height ?? 0) > 0 ? anchor!.minY : pointer.y - 6
         var origin = NSPoint(
-            x: target.midX - size.width / 2,
-            y: target.minY - size.height - 6
+            x: pointer.x - size.width / 2,
+            y: bottom - size.height - 6
         )
         if let screen = NSScreen.main {
             let visible = screen.visibleFrame
@@ -99,17 +103,14 @@ struct Tip: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // AppKit rect, not SwiftUI's `.global`: only this one maps cleanly onto
-            // screen coordinates for toolbar content.
+            // The AppKit rect in screen coordinates — SwiftUI's `.global` frame does not
+            // map onto the screen for toolbar content.
             .background(TipAnchorReporter { box.screenRect = $0 })
-            .onPreferenceChange(TipFrameKey.self) { frame in
-                box.frame = frame
-            }
             .onHover { inside in
-                let frame = box.frame
+                let rect = box.screenRect
                 Task { @MainActor in
                     if inside {
-                        TooltipPresenter.shared.schedule(text, anchor: frame)
+                        TooltipPresenter.shared.schedule(text, anchor: rect)
                     } else {
                         TooltipPresenter.shared.cancel()
                     }
@@ -119,7 +120,6 @@ struct Tip: ViewModifier {
 }
 
 final class TipFrameBox: ObservableObject {
-    @Published var frame: CGRect = .zero
     /// Hovered view's rect in screen coordinates, supplied by `TipAnchorReporter`.
     var screenRect: NSRect = .zero
 }
@@ -158,13 +158,6 @@ struct TipAnchorReporter: NSViewRepresentable {
             let inWindow = convert(bounds, to: nil)
             onRect?(window.convertToScreen(inWindow))
         }
-    }
-}
-
-struct TipFrameKey: PreferenceKey {
-    static var defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-        value = nextValue()
     }
 }
 

@@ -77,10 +77,34 @@ enum PiDeskMain {
             onWake: { store.refreshAfterWake() },
             onActivation: { store.refreshAfterActivation() }
         )
+        stripSystemSidebarToggle(in: window)
         Perf.mark("before run loop")
         app.run()
         Perf.mark("after run loop")
     }
+}
+
+/// Removes `NavigationSplitView`'s own sidebar-toggle toolbar item.
+///
+/// That item carries an AppKit tooltip that appears low and then jumps up to the item, and
+/// `.toolbar(removing: .sidebarToggle)` did not drop it here (verified by logging the window's
+/// toolbar items). ChatPane supplies its own toggle, so the strip only affects the duplicate.
+@MainActor
+func stripSystemSidebarToggle(in window: NSWindow) {
+    func strip() {
+        guard let toolbar = window.toolbar else { return }
+        for (index, item) in toolbar.items.enumerated().reversed()
+        where item.itemIdentifier.rawValue.contains("toggleSidebar") {
+            toolbar.removeItem(at: index)
+        }
+    }
+    strip()
+    // SwiftUI re-adds its default items whenever the toolbar is rebuilt.
+    NotificationCenter.default.addObserver(
+        forName: NSWindow.didUpdateNotification,
+        object: window,
+        queue: .main
+    ) { _ in MainActor.assumeIsolated { strip() } }
 }
 
 /// A hand-built app has no nib, so the menu bar (and its shortcuts) is created
