@@ -46,7 +46,20 @@ struct ChatPane: View {
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
         }
+        // The system's sidebar toggle carries an AppKit tooltip that appears low and then
+        // jumps to the item; replace it with our own button so the tip is drawn and placed
+        // by Pi Desk like every other toolbar item's.
+        .toolbar(removing: .sidebarToggle)
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    store.toggleSidebar()
+                } label: {
+                    Image(systemName: "sidebar.leading")
+                }
+                .tip("Show/Hide Sidebar (⌃⌘S)")
+                .accessibilityLabel("Show or hide the session sidebar")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.startNewSession()

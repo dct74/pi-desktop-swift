@@ -68,14 +68,15 @@ final class TooltipPresenter {
         panel.level = .popUpMenu
         panel.ignoresMouseEvents = true
 
-        // Anchored to the pointer, not the view: SwiftUI's `.global` frame does not
-        // map cleanly onto window coordinates for toolbar content, and a
-        // pointer-anchored tip behaves identically whether the pointer arrived from
-        // afar or slid over from the neighbouring icon.
-        _ = anchor
+        // Anchored to the hovered view (its rect in screen coordinates), not to the
+        // pointer: hovering a toolbar icon from below and from the side used to place the
+        // tip at two different heights, because the pointer sits in a different spot.
         let pointer = NSEvent.mouseLocation
-        // 20pt keeps the tip close to the cursor while staying below the icon glyph.
-        var origin = NSPoint(x: pointer.x - size.width / 2, y: pointer.y - size.height - 20)
+        let target = anchor ?? NSRect(x: pointer.x, y: pointer.y, width: 0, height: 0)
+        var origin = NSPoint(
+            x: target.midX - size.width / 2,
+            y: target.minY - size.height - 6
+        )
         if let screen = NSScreen.main {
             let visible = screen.visibleFrame
             origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - size.width - 4)
@@ -98,11 +99,9 @@ struct Tip: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(key: TipFrameKey.self, value: proxy.frame(in: .global))
-                }
-            )
+            // AppKit rect, not SwiftUI's `.global`: only this one maps cleanly onto
+            // screen coordinates for toolbar content.
+            .background(TipAnchorReporter { box.screenRect = $0 })
             .onPreferenceChange(TipFrameKey.self) { frame in
                 box.frame = frame
             }
@@ -121,6 +120,45 @@ struct Tip: ViewModifier {
 
 final class TipFrameBox: ObservableObject {
     @Published var frame: CGRect = .zero
+    /// Hovered view's rect in screen coordinates, supplied by `TipAnchorReporter`.
+    var screenRect: NSRect = .zero
+}
+
+/// Reports the rect of the view it is attached to, in screen coordinates, whenever that
+/// rect changes. Used to place tooltips in a fixed spot.
+struct TipAnchorReporter: NSViewRepresentable {
+    let onRect: (NSRect) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = View()
+        view.onRect = onRect
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        (nsView as? View)?.onRect = onRect
+        (nsView as? View)?.report()
+    }
+
+    final class View: NSView {
+        var onRect: ((NSRect) -> Void)?
+
+        override func layout() {
+            super.layout()
+            report()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            report()
+        }
+
+        func report() {
+            guard let window, !isHiddenOrHasHiddenAncestor else { return }
+            let inWindow = convert(bounds, to: nil)
+            onRect?(window.convertToScreen(inWindow))
+        }
+    }
 }
 
 struct TipFrameKey: PreferenceKey {
