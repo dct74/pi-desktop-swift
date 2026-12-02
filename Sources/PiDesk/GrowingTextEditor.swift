@@ -67,16 +67,7 @@ struct GrowingTextEditor: NSViewRepresentable {
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
-        guard let textView = nsView.documentView as? EditorTextView,
-              let width = proposal.width, width > 0
-        else { return nil }
-        let height = textView.fittingHeight(for: width, minLines: minLines, maxLines: maxLines)
-        // Keep the text view in step with the height SwiftUI grants it.
-        textView.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        textView.reportHeight(width: width, minLines: minLines, maxLines: maxLines)
-        return CGSize(width: width, height: height)
-    }
+}
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: GrowingTextEditor
@@ -86,13 +77,10 @@ struct GrowingTextEditor: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
+            guard let textView = notification.object as? EditorTextView else { return }
             parent.text = textView.string
             // The marked text (IME candidate) changes height without changing `string`.
-            textView.invalidateIntrinsicContentSize()
-            textView.enclosingScrollView?.superview?.invalidateIntrinsicContentSize()
-            textView.needsLayout = true
-            textView.enclosingScrollView?.invalidateIntrinsicContentSize()
+            textView.reportHeight()
         }
     }
 
@@ -103,12 +91,22 @@ struct GrowingTextEditor: NSViewRepresentable {
         private var minLines = 1
         private var maxLines = 8
 
+        private var lastReported: CGFloat = 0
+
         func reportHeight(width: CGFloat? = nil, minLines: Int? = nil, maxLines: Int? = nil) {
-            if let width, width > 0 { lastWidth = width }
+            if let width, width > 0 {
+                guard abs(width - lastWidth) > 0.5 else { return }
+                lastWidth = width
+            }
             if let minLines { self.minLines = minLines }
             if let maxLines { self.maxLines = maxLines }
             guard lastWidth > 0 else { return }
-            onHeightChange?(fittingHeight(for: lastWidth, minLines: self.minLines, maxLines: self.maxLines))
+            let height = fittingHeight(for: lastWidth, minLines: self.minLines, maxLines: self.maxLines)
+            // Only a real change may reach the store: reporting on every layout pass is what
+            // kept the window's layout dirty for 300 iterations.
+            guard abs(height - lastReported) > 0.5 else { return }
+            lastReported = height
+            onHeightChange?(height)
         }
 
         override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
@@ -161,4 +159,4 @@ struct GrowingTextEditor: NSViewRepresentable {
             return result
         }
     }
-}
+
