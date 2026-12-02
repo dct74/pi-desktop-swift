@@ -44,9 +44,9 @@ struct SessionSidebar: View {
                                         Task { await store.open(session: session) }
                                     }
                                     .pointerCursor()
-                                    .tip(session.cwdExists
-                                         ? session.cwd
-                                         : "Working directory no longer exists — this session cannot be opened")
+                                    // A List row's screen rect does not come through
+                                    // reliably (the tip landed far from the row), and the
+                                    // warning is already carried by the dimmed title.
                                     .onHover { inside in
                                         if inside {
                                             store.hoveredSessionPath = session.path
