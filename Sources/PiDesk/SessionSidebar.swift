@@ -41,13 +41,7 @@ struct SessionSidebar: View {
                                         Task { await store.open(session: session) }
                                     }
                                     .pointerCursor()
-                                    .onHover { inside in
-                                        if inside {
-                                            store.hoveredSessionPath = session.path
-                                        } else if store.hoveredSessionPath == session.path {
-                                            store.hoveredSessionPath = nil
-                                        }
-                                    }
+                                    .onHover { store.hover(session: session.path, isInside: $0) }
                             }
                         }
                     }
@@ -65,7 +59,7 @@ struct SessionRow: View {
     @ObservedObject var store: AppStore
 
     private var isSelected: Bool { store.selectedSessionPath == session.path }
-    private var isHovering: Bool { store.hoveredSessionPath == session.path }
+    private var isHovering: Bool { store.settledHoverPath == session.path }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
