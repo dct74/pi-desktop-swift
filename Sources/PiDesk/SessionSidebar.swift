@@ -34,9 +34,7 @@ struct SessionSidebar: View {
                                     .listRowInsets(EdgeInsets())
                                     // The row background covers the full row width, insets
                                     // included, so the tint reaches the divider.
-                                    .listRowBackground(SessionRowBackground(
-                                        isSelected: store.selectedSessionPath == session.path
-                                    ))
+                                    .listRowBackground(Color.clear)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         store.selectedSessionPath = session.path
@@ -62,16 +60,6 @@ struct SessionSidebar: View {
 }
 
 /// Painted by the List as the row background: spans the whole row, insets included.
-/// Only the selection paints a fill; hovering is a text-colour change (see `SessionRow`).
-struct SessionRowBackground: View {
-    let isSelected: Bool
-
-    var body: some View {
-        Rectangle()
-            .fill(isSelected ? Color.accentColor.opacity(0.20) : Color.clear)
-    }
-}
-
 struct SessionRow: View {
     let session: SessionSummary
     @ObservedObject var store: AppStore
@@ -83,13 +71,16 @@ struct SessionRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(session.title)
                 .lineLimit(1)
-                .font(AppFont.ui(12.5, weight: isSelected || isHovering ? .semibold : .medium))
-                // Hovering lifts the text instead of filling the row: a tinted row read as
-                // "selected" next to a selected one.
-                .foregroundStyle(isSelected || isHovering ? Color.accentColor : .primary)
+                .font(AppFont.ui(12.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                // A scale, not a heavier weight: the bundled families have no bold face for
+                // CJK, so a weight change only enlarged Latin titles. Scaling is geometry,
+                // so every title grows by the same amount.
+                .scaleEffect(isHovering ? 1.06 : 1, anchor: .leading)
+                .animation(.easeOut(duration: 0.1), value: isHovering)
             Text(session.modified, format: .relative(presentation: .named))
                 .font(AppFont.ui(10.5))
-                .foregroundStyle(isHovering ? Color.primary.opacity(0.7) : .secondary)
+                .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 9)
