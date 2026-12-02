@@ -204,7 +204,15 @@ Set `PI_DESK_DEBUG=1` as well to also get the RPC traffic log on stderr.
   offset before the pin lands. `DispatchQueue` hops were removed, the pin was made
   synchronous in the update, the settle was shortened to one confirmation and
   `.defaultScrollAnchor(.bottom)` was tried — the anchor did not help and was reverted
-  because it also pulls the viewport down while a reply streams. A fix needs the scroll
+  because it also pulls the viewport down while a reply streams.
+
+  Untried idea: hide the transcript for one frame (`opacity 0`), swap the messages, then
+  force a synchronous layout and draw (`NSHostingView.layoutSubtreeIfNeeded()` +
+  `NSScrollView.displayIfNeeded()`) with the clip already at the bottom, and only then show
+  it — so the first frame the user sees is already correct. Costs a synchronous layout on a
+  long transcript, and a failed draw would show a blank frame instead.
+
+  A previous attempt needs the scroll
   position to be part of the content swap, e.g. an `NSTableView` (attempt in v0.9.0, reverted
   for measurement loops in automatic row heights).
 
