@@ -60,11 +60,13 @@ struct GrowingTextEditor: NSViewRepresentable {
         textView.onSubmit = onSubmit
         textView.onHeightChange = onHeightChange
         textView.font = AppFont.nsChatFont(size: fontSize)
-        if textView.string != text {
-            let selected = textView.selectedRange()
-            textView.string = text
-            textView.setSelectedRange(NSRange(location: min(selected.location, (text as NSString).length), length: 0))
-        }
+        // Never write into the field while an IME composition is in progress: the marked
+        // text lives in the text storage, so `string` differs from the binding and
+        // overwriting it dropped the first character of the next line ("f" of 发 → 啊).
+        guard !textView.hasMarkedText(), textView.string != text else { return }
+        let selected = textView.selectedRange()
+        textView.string = text
+        textView.setSelectedRange(NSRange(location: min(selected.location, (text as NSString).length), length: 0))
     }
 
 }
@@ -78,8 +80,12 @@ struct GrowingTextEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? EditorTextView else { return }
-            parent.text = textView.string
-            // The marked text (IME candidate) changes height without changing `string`.
+            // While a candidate is pending the string still holds the marked text; pushing it
+            // into the binding would leave half a character there if the user cancels.
+            if !textView.hasMarkedText(), parent.text != textView.string {
+                parent.text = textView.string
+            }
+            // The marked text changes the height without changing the committed string.
             textView.reportHeight()
         }
     }
