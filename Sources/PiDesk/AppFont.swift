@@ -12,28 +12,37 @@ import PiDeskCore
 enum AppFont {
     static var current: FontSettings = .default
 
+    /// macOS HIG: 13 pt is the default size and **10 pt the minimum** readable one
+    /// (typography → Ensuring legibility). Several views ask for 7–9.5 pt for chrome
+    /// (chevrons, badges, status lines), so the resolved size never goes below this.
+    static let minimumSize: CGFloat = 10
+
+    private static func clamped(_ size: CGFloat) -> CGFloat {
+        max(minimumSize, size)
+    }
+
     // MARK: - Chrome
 
     static func ui(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        resolved(family: current.uiFamily, size: size * current.uiScale, weight: weight)
+        resolved(family: current.uiFamily, size: clamped(size) * current.uiScale, weight: weight)
     }
 
     // MARK: - Transcript
 
     static func chat(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        resolved(family: current.chatFamily, size: size * current.chatScale, weight: weight)
+        resolved(family: current.chatFamily, size: clamped(size) * current.chatScale, weight: weight)
     }
 
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         if let family = current.chatFamily, family != FontSettings.systemFamilyLabel {
-            return .custom(family, size: size * current.chatScale).weight(weight)
+            return .custom(family, size: clamped(size) * current.chatScale).weight(weight)
         }
-        return .system(size: size * current.chatScale, weight: weight, design: .monospaced)
+        return .system(size: clamped(size) * current.chatScale, weight: weight, design: .monospaced)
     }
 
     /// Terminal output keeps its monospaced look but follows the UI scale.
     static func terminalMono(_ size: CGFloat) -> Font {
-        .system(size: size * current.uiScale, design: .monospaced)
+        .system(size: clamped(size) * current.uiScale, design: .monospaced)
     }
 
     private static func resolved(family: String?, size: CGFloat, weight: Font.Weight) -> Font {
@@ -50,7 +59,7 @@ enum AppFont {
 
     /// Monospaced/code family used for AttributedString rendering (AppKit side).
     static func nsChatFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
-        let scaled = size * current.chatScale
+        let scaled = clamped(size) * current.chatScale
         if let family = current.chatFamily, family != FontSettings.systemFamilyLabel,
            let font = NSFont(name: family, size: scaled) {
             return NSFontManager.shared.convert(font, toHaveTrait: weight == .bold ? .boldFontMask : [])

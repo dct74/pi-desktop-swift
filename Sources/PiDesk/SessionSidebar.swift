@@ -34,14 +34,23 @@ struct SessionSidebar: View {
                                     .listRowInsets(EdgeInsets())
                                     // The row background covers the full row width, insets
                                     // included, so the tint reaches the divider.
-                                    .listRowBackground(Color.clear)
+                                    .listRowBackground(SessionRowBackground(
+                                        isSelected: store.selectedSessionPath == session.path,
+                                        isHovering: store.hoveredSessionPath == session.path
+                                    ))
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         store.selectedSessionPath = session.path
                                         Task { await store.open(session: session) }
                                     }
                                     .pointerCursor()
-                                    .onHover { store.hover(session: session.path, isInside: $0) }
+                                    .onHover { inside in
+                                        if inside {
+                                            store.hoveredSessionPath = session.path
+                                        } else if store.hoveredSessionPath == session.path {
+                                            store.hoveredSessionPath = nil
+                                        }
+                                    }
                             }
                         }
                     }
@@ -54,12 +63,27 @@ struct SessionSidebar: View {
 }
 
 /// Painted by the List as the row background: spans the whole row, insets included.
+/// The selection paints the row (a navigation list highlights the selected row
+/// persistently), the hover is a static, much lighter tint — no motion, which HIG asks to
+/// avoid for interactions that happen this often.
+struct SessionRowBackground: View {
+    let isSelected: Bool
+    let isHovering: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(isSelected
+                ? Color.accentColor.opacity(0.20)
+                : (isHovering ? Color.primary.opacity(0.05) : Color.clear))
+    }
+}
+
 struct SessionRow: View {
     let session: SessionSummary
     @ObservedObject var store: AppStore
 
     private var isSelected: Bool { store.selectedSessionPath == session.path }
-    private var isHovering: Bool { store.settledHoverPath == session.path }
+    private var isHovering: Bool { store.hoveredSessionPath == session.path }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -67,11 +91,6 @@ struct SessionRow: View {
                 .lineLimit(1)
                 .font(AppFont.ui(12.5, weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(isSelected ? Color.accentColor : .primary)
-                // A scale, not a heavier weight: the bundled families have no bold face for
-                // CJK, so a weight change only enlarged Latin titles. Scaling is geometry,
-                // so every title grows by the same amount.
-                .scaleEffect(isHovering ? 1.06 : 1, anchor: .leading)
-                .animation(.easeOut(duration: 0.1), value: isHovering)
             Text(session.modified, format: .relative(presentation: .named))
                 .font(AppFont.ui(10.5))
                 .foregroundStyle(.secondary)

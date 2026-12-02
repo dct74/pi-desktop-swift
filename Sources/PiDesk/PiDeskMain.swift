@@ -124,6 +124,15 @@ func installMainMenu(store: AppStore) {
     editMenuItem.submenu = editMenu
     mainMenu.addItem(editMenuItem)
 
+    // HIG sidebars (macOS): offer Show/Hide Sidebar as a menu command, not only as a
+    // toolbar button.
+    let sidebarItem = NSMenuItem(title: "Show/Hide Sidebar", action: nil, keyEquivalent: "s")
+    sidebarItem.keyEquivalentModifierMask = [.command, .control]
+    sidebarItem.target = MenuActions.shared
+    sidebarItem.action = #selector(MenuActions.toggleSidebar)
+    viewMenu.addItem(sidebarItem)
+    viewMenu.addItem(.separator())
+
     let terminalItem = NSMenuItem(title: "Toggle Terminal", action: nil, keyEquivalent: "j")
     terminalItem.target = MenuActions.shared
     terminalItem.action = #selector(MenuActions.toggleTerminal)
@@ -159,6 +168,7 @@ final class MenuActions: NSObject {
     @objc func toggleTerminal() { store?.showTerminal.toggle() }
     @objc func reloadSessions() { store?.refreshSessions() }
     @objc func newSession() { store?.startNewSession() }
+    @objc func toggleSidebar() { store?.toggleSidebar() }
     @objc func quitNow() {
         Perf.raw("menu quit")
         performFastQuit()

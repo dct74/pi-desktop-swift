@@ -5,7 +5,7 @@ struct ContentView: View {
     @ObservedObject var store: AppStore
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $store.columnVisibility) {
             SessionSidebar(store: store)
                 .navigationSplitViewColumnWidth(
                     min: AppPreferences.sidebarWidthRange.lowerBound,

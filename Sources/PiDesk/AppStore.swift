@@ -18,10 +18,7 @@ final class AppStore: ObservableObject {
 
     /// Row under the pointer in the sidebar (views are stateless here: no @State).
     @Published var hoveredSessionPath: URL?
-    /// Set only after the pointer rests on a row, so sweeping the list does not make every
-    /// title pop on the way past.
-    @Published var settledHoverPath: URL?
-    private var hoverIntent: DispatchWorkItem?
+
     @Published var sessions: [SessionSummary] = []
     @Published var messages: [ChatMessage] = []
     /// How many timeline rows are rendered; grows by `pageSize` when the top is reached.
@@ -76,6 +73,13 @@ final class AppStore: ObservableObject {
     @Published private(set) var updateInfo: PiUpdateInfo?
     @Published private(set) var checkingUpdates = false
     @Published var showSettings = false
+    /// Drives `NavigationSplitView`'s column visibility, so the View menu command and the
+    /// toolbar button agree.
+    @Published var columnVisibility: NavigationSplitViewVisibility = .all
+
+    func toggleSidebar() {
+        columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+    }
     @Published var windowTitle = "Pi Desk"
     @Published var showTreeSheet = false
     @Published var showPackages = false
@@ -390,23 +394,6 @@ final class AppStore: ObservableObject {
     @discardableResult
 
     // MARK: - Usage bar
-
-    /// Hover with intent: the row reacts after the pointer has been still for a moment.
-    func hover(session path: URL, isInside: Bool) {
-        hoverIntent?.cancel()
-        guard isInside else {
-            if hoveredSessionPath == path { hoveredSessionPath = nil }
-            if settledHoverPath == path { settledHoverPath = nil }
-            return
-        }
-        hoveredSessionPath = path
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.hoveredSessionPath == path else { return }
-            self.settledHoverPath = path
-        }
-        hoverIntent = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
-    }
 
     static func formatTokens(_ count: Int) -> String {
         switch count {

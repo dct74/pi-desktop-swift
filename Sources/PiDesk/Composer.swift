@@ -35,9 +35,14 @@ struct Composer: View {
                     store.pickAttachments()
                 } label: {
                     Image(systemName: "paperclip")
+                        // HIG accessibility: macOS controls are 28 pt by default and must
+                        // not go below 20 pt — a bare glyph is about 13 pt.
+                        .frame(minWidth: 20, minHeight: 20)
                 }
                 .buttonStyle(.borderless)
                 .tip("Attach files")
+                // The custom tooltip is an AppKit panel, which VoiceOver never reads.
+                .accessibilityLabel("Attach files")
 
                 if store.isStreaming {
                     Button("Stop") { store.abort() }

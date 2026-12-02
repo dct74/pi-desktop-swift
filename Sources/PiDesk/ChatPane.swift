@@ -35,11 +35,13 @@ struct ChatPane: View {
         .onDrop(of: [.fileURL], isTargeted: $store.isDropTargeted) { providers in
             AttachmentDropHandler.handle(providers, store: store)
         }
-        // The transcript scrolls under the titlebar (fullSizeContentView), so an
-        // opaque strip in the conversation's own background keeps the toolbar legible
-        // without turning it into a separate grey bar.
+        // The transcript scrolls under the titlebar (fullSizeContentView). HIG asks to
+        // avoid custom toolbar backgrounds and to let the system material do the work, so
+        // the strip is the standard bar material rather than a hand-painted colour; it
+        // blurs whatever scrolls beneath it and follows light/dark automatically.
         .overlay(alignment: .top) {
-            Color(nsColor: .textBackgroundColor)
+            Rectangle()
+                .fill(.bar)
                 .frame(height: 52)
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
