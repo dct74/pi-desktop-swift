@@ -105,6 +105,9 @@ final class AppStore: ObservableObject {
     /// Identifier of the code block whose Copy button currently reads "Copied".
     @Published var copiedBlockId: String?
     @Published var selectedSessionPath: URL?
+    /// Height the composer's editor needs; driven by the AppKit editor so an IME candidate
+    /// grows the field before it is committed.
+    @Published var composerHeight: CGFloat = 20
     @Published var composerText = "" {
         didSet {
             if slashSelection != 0 { slashSelection = 0 }

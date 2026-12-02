@@ -8,13 +8,22 @@ struct Composer: View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
-                    TextField("Message pi…", text: $store.composerText, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(AppFont.ui(12.5))
-                        .lineLimit(1...8)
-                        .onSubmit {
-                            if !store.acceptSlashSelection() { store.send() }
+                    ZStack(alignment: .topLeading) {
+                        if store.composerText.isEmpty {
+                            Text("Message pi…")
+                                .font(AppFont.ui(12.5))
+                                .foregroundStyle(.tertiary)
+                                .allowsHitTesting(false)
                         }
+                        GrowingTextEditor(
+                            text: $store.composerText,
+                            onSubmit: { if !store.acceptSlashSelection() { store.send() } },
+                            onHeightChange: { height in
+                                if abs(store.composerHeight - height) > 0.5 { store.composerHeight = height }
+                            }
+                        )
+                        .frame(height: store.composerHeight)
+                    }
                     if store.isStreaming {
                         Button {
                             store.sendAsSteer.toggle()
