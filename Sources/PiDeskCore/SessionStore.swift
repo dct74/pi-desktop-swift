@@ -10,6 +10,10 @@ public struct SessionSummary: Identifiable, Equatable, Sendable, Codable {
     public let messageCount: Int
     /// True when the title came from a `session_info` entry (pi's `/name`).
     public let isNamed: Bool
+    /// False when the working directory recorded in the session is gone (temporary queue
+    /// runs, deleted projects). `pi` refuses to switch to such a session, so the row warns
+    /// before it is clicked.
+    public let cwdExists: Bool
 
     public init(
         id: String,
@@ -19,7 +23,8 @@ public struct SessionSummary: Identifiable, Equatable, Sendable, Codable {
         modified: Date,
         size: Int64,
         messageCount: Int = 0,
-        isNamed: Bool = false
+        isNamed: Bool = false,
+        cwdExists: Bool = true
     ) {
         self.id = id
         self.path = path
@@ -29,6 +34,7 @@ public struct SessionSummary: Identifiable, Equatable, Sendable, Codable {
         self.size = size
         self.messageCount = messageCount
         self.isNamed = isNamed
+        self.cwdExists = cwdExists
     }
 
     public var projectName: String {
@@ -309,7 +315,8 @@ enum SessionFileParser {
             modified: lastActivity ?? headerTimestamp ?? fileModified,
             size: size,
             messageCount: messageCount,
-            isNamed: name != nil
+            isNamed: name != nil,
+            cwdExists: FileManager.default.fileExists(atPath: workingDirectory)
         )
     }
 

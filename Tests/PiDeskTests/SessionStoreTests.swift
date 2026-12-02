@@ -227,3 +227,33 @@ struct SessionInfoNeedleTests {
         #expect(session.modified > (ISO8601DateFormatter().date(from: "2026-01-01T12:00:00Z") ?? .distantPast))
     }
 }
+
+@Suite("unavailable sessions")
+struct UnavailableSessionTests {
+    @Test("a session whose working directory is gone is flagged")
+    func missingCwd() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let project = dir.appendingPathComponent("--deleted-project--")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let gone = "/tmp/pidesk-missing-\(UUID().uuidString)"
+        let file = project.appendingPathComponent("2026-01-01T00-00-00-000Z_x.jsonl")
+        let lines = [
+            #"{"type":"session","version":3,"id":"x","timestamp":"2026-01-01T00:00:00.000Z","cwd":"\#(gone)"}"#,
+            #"{"type":"message","id":"m1","parentId":null,"timestamp":"2026-01-01T00:01:00.000Z","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}"#,
+        ]
+        try (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+
+        let sessions = SessionStore(sessionsRoot: dir).listSessions()
+        let session = try #require(sessions.first)
+        #expect(!session.cwdExists)
+
+        // A session in a directory that does exist is not flagged.
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let okLines = lines.map { $0.replacingOccurrences(of: gone, with: home) }
+        try (okLines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+        let again = SessionStore(sessionsRoot: dir).listSessions()
+        #expect(again.first?.cwdExists == true)
+    }
+}

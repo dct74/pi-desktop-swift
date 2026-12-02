@@ -44,6 +44,9 @@ struct SessionSidebar: View {
                                         Task { await store.open(session: session) }
                                     }
                                     .pointerCursor()
+                                    .tip(session.cwdExists
+                                         ? session.cwd
+                                         : "Working directory no longer exists — this session cannot be opened")
                                     .onHover { inside in
                                         if inside {
                                             store.hoveredSessionPath = session.path
@@ -85,12 +88,19 @@ struct SessionRow: View {
     private var isSelected: Bool { store.selectedSessionPath == session.path }
     private var isHovering: Bool { store.hoveredSessionPath == session.path }
 
+    /// A session whose working directory was deleted (temporary queue runs, removed
+    /// projects) cannot be opened — `pi` refuses to switch to it.
+    private var titleColor: Color {
+        if isSelected { return .accentColor }
+        return session.cwdExists ? .primary : .secondary
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(session.title)
                 .lineLimit(1)
                 .font(AppFont.ui(12.5, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                .foregroundStyle(titleColor)
             Text(session.modified, format: .relative(presentation: .named))
                 .font(AppFont.ui(10.5))
                 .foregroundStyle(.secondary)

@@ -24,6 +24,8 @@ extension AppStore {
             status = session.cwd
         } catch {
             status = error.localizedDescription
+            // A blank transcript looks like a bug: say why the session did not open.
+            notices.append(Notice(text: "Could not open \(session.title): \(error.localizedDescription)", level: "error"))
         }
     }
 
