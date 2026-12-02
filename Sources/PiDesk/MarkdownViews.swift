@@ -346,37 +346,39 @@ struct MarkdownTable: View {
     let rows: [[String]]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { index, cell in
-                        Text(MarkdownText.attributed(cell))
-                            .font(AppFont.chat(11.5, weight: .semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.primary.opacity(0.05))
-                    }
-                }
-                Divider()
-                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(MarkdownText.attributed(cell))
-                                .font(AppFont.chat(11.5))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    if rowIndex < rows.count - 1 {
-                        Divider().opacity(0.5)
-                    }
+        // Bounded to the pane. Inside a horizontal ScrollView the grid took whatever width
+        // its content asked for, so one wide table stretched the transcript and had to be
+        // scrolled sideways; cells now share the available width and wrap instead.
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
+                    Text(MarkdownText.attributed(cell))
+                        .font(AppFont.chat(11.5, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.05))
                 }
             }
-            .textSelection(.enabled)
-            .padding(.vertical, 2)
+            Divider()
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                        Text(MarkdownText.attributed(cell))
+                            .font(AppFont.chat(11.5))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                if rowIndex < rows.count - 1 {
+                    Divider().opacity(0.5)
+                }
+            }
         }
+        .textSelection(.enabled)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
     }
