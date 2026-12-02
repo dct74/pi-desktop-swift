@@ -14,6 +14,10 @@ PY
 
 ./scripts/build-app.sh release
 
+# Only the current artifact may sit in build/: stale dmgs from earlier versions used to
+# pile up (12 MB per release) and it was never clear which one had shipped.
+rm -f build/*.dmg build/*.dmg.sha256
+
 DMG_DIR="build/dmg"
 rm -rf "$DMG_DIR"
 mkdir -p "$DMG_DIR"
