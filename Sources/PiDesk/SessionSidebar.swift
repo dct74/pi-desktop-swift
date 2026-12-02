@@ -35,8 +35,7 @@ struct SessionSidebar: View {
                                     // The row background covers the full row width, insets
                                     // included, so the tint reaches the divider.
                                     .listRowBackground(SessionRowBackground(
-                                        isSelected: store.selectedSessionPath == session.path,
-                                        isHovering: store.hoveredSessionPath == session.path
+                                        isSelected: store.selectedSessionPath == session.path
                                     ))
                                     .contentShape(Rectangle())
                                     .onTapGesture {
@@ -63,15 +62,13 @@ struct SessionSidebar: View {
 }
 
 /// Painted by the List as the row background: spans the whole row, insets included.
+/// Only the selection paints a fill; hovering is a text-colour change (see `SessionRow`).
 struct SessionRowBackground: View {
     let isSelected: Bool
-    let isHovering: Bool
 
     var body: some View {
         Rectangle()
-            .fill(isSelected
-                ? Color.accentColor.opacity(0.20)
-                : (isHovering ? Color.primary.opacity(0.08) : Color.clear))
+            .fill(isSelected ? Color.accentColor.opacity(0.20) : Color.clear)
     }
 }
 
@@ -86,11 +83,13 @@ struct SessionRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(session.title)
                 .lineLimit(1)
-                .font(AppFont.ui(12.5, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                .font(AppFont.ui(12.5, weight: isSelected || isHovering ? .semibold : .medium))
+                // Hovering lifts the text instead of filling the row: a tinted row read as
+                // "selected" next to a selected one.
+                .foregroundStyle(isSelected || isHovering ? Color.accentColor : .primary)
             Text(session.modified, format: .relative(presentation: .named))
                 .font(AppFont.ui(10.5))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isHovering ? Color.primary.opacity(0.7) : .secondary)
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 9)
