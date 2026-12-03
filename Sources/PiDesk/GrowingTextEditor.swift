@@ -66,7 +66,7 @@ struct GrowingTextEditor: NSViewRepresentable {
         textView.font = AppFont.nsChatFont(size: fontSize)
         // Never write into the field while an IME composition is in progress: the marked
         // text lives in the text storage, so `string` differs from the binding and
-        // overwriting it dropped the first character of the next line ("f" of 发 → 啊).
+        // overwriting it dropped the first character of the next line (the "f" of "fa").
         guard !textView.hasMarkedText(), textView.string != text else { return }
         let selected = textView.selectedRange()
         textView.string = text

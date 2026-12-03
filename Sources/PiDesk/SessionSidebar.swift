@@ -33,7 +33,7 @@ struct SessionSidebar: View {
                     // project to browse. The count is in the header so a collapsed-looking
                     // section never hides queued work.
                     if !queue.isEmpty {
-                        Section("定时任务 \(queue.count)") {
+                        Section("Scheduled \(queue.count)") {
                             ForEach(queue) { task in
                                 OffpeakTaskRow(task: task)
                                     .listRowInsets(EdgeInsets())
@@ -128,7 +128,7 @@ struct OffpeakTaskRow: View {
     }
 }
 
-/// 排队中 / 运行中 / 已完成 — the state words come from the skill's own vocabulary.
+/// Queued / Running / Done — the queue's own vocabulary, in the app's language.
 struct OffpeakStateBadge: View {
     let state: OffpeakTask.State
 
@@ -143,9 +143,9 @@ struct OffpeakStateBadge: View {
 
     private var label: String {
         switch state {
-        case .pending: return "排队中"
-        case .running: return "运行中"
-        case .done: return "已完成"
+        case .pending: return "Queued"
+        case .running: return "Running"
+        case .done: return "Done"
         }
     }
 
