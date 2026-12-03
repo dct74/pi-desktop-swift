@@ -52,15 +52,6 @@ struct ChatPane: View {
                 .allowsHitTesting(false)
         }
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button {
-                    store.toggleSidebar()
-                } label: {
-                    Image(systemName: "sidebar.leading")
-                }
-                .tip("Show/Hide Sidebar (⌃⌘S)")
-                .accessibilityLabel("Show or hide the session sidebar")
-            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.startNewSession()

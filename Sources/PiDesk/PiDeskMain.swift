@@ -77,34 +77,38 @@ enum PiDeskMain {
             onWake: { store.refreshAfterWake() },
             onActivation: { store.refreshAfterActivation() }
         )
-        stripSystemSidebarToggle(in: window)
+        adoptSystemSidebarToggle(in: window)
         Perf.mark("before run loop")
         app.run()
         Perf.mark("after run loop")
     }
 }
 
-/// Removes `NavigationSplitView`'s own sidebar-toggle toolbar item.
+/// Adopts `NavigationSplitView`'s own sidebar-toggle toolbar item.
 ///
-/// That item carries an AppKit tooltip that appears low and then jumps up to the item, and
-/// `.toolbar(removing: .sidebarToggle)` did not drop it here (verified by logging the window's
-/// toolbar items). ChatPane supplies its own toggle, so the strip only affects the duplicate.
+/// That item is what makes the button live on the sidebar and jump next to the traffic
+/// lights when the sidebar is hidden — the behaviour every native app has. Its AppKit
+/// tooltip, however, appears low and then jumps to the item, so the tooltip is cleared and
+/// the label is exposed to assistive technology instead. Pi Desk draws no toggle of its own;
+/// the View menu command (⌃⌘S) stays.
 @MainActor
-func stripSystemSidebarToggle(in window: NSWindow) {
-    func strip() {
+func adoptSystemSidebarToggle(in window: NSWindow) {
+    func adopt() {
         guard let toolbar = window.toolbar else { return }
-        for (index, item) in toolbar.items.enumerated().reversed()
-        where item.itemIdentifier.rawValue.contains("toggleSidebar") {
-            toolbar.removeItem(at: index)
+        for item in toolbar.items where item.itemIdentifier.rawValue.contains("toggleSidebar") {
+            item.toolTip = nil
+            item.label = "Show/Hide Sidebar"
+            item.view?.setAccessibilityLabel("Show or hide the session sidebar")
+            item.view?.setAccessibilityHelp("⌃⌘S")
         }
     }
-    strip()
-    // SwiftUI re-adds its default items whenever the toolbar is rebuilt.
+    adopt()
+    // SwiftUI rebuilds its items on every update; re-apply the label each time.
     NotificationCenter.default.addObserver(
         forName: NSWindow.didUpdateNotification,
         object: window,
         queue: .main
-    ) { _ in MainActor.assumeIsolated { strip() } }
+    ) { _ in MainActor.assumeIsolated { adopt() } }
 }
 
 /// A hand-built app has no nib, so the menu bar (and its shortcuts) is created
