@@ -10,9 +10,26 @@ final class TranscriptProbe {
     static let shared = TranscriptProbe()
 
     private weak var scrollView: NSScrollView?
+    private var topObserver: NSObjectProtocol?
+    /// Called when the transcript is scrolled to (or near) its top, so the list can page in
+    /// earlier entries. A button's `onAppear` cannot do this: inside a non-lazy stack it
+    /// fires for offscreen rows too, which loaded a page nobody asked for on every open.
+    var onReachTop: (() -> Void)?
 
     func adopt(_ scrollView: NSScrollView) {
         self.scrollView = scrollView
+        guard topObserver == nil else { return }
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        topObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.state?.origin ?? 1 < 24 else { return }
+                self.onReachTop?()
+            }
+        }
     }
 
     /// nil when the scroll view is not known yet.

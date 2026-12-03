@@ -146,7 +146,10 @@ struct MessageList: View {
         // `scrollPosition`, which kept ignoring the request on a long session.
         ScrollViewReader { proxy in
             scrollContent
-                .onAppear { store.settleTranscriptAtBottom() }
+                .onAppear {
+                TranscriptProbe.shared.onReachTop = { store.loadEarlierRows() }
+                store.settleTranscriptAtBottom()
+            }
                 .onChange(of: store.scrollAnchorId) { _, _ in
                     // Applied inside the update, not on the next runloop: the transcript
                     // was otherwise laid out at the previous session's offset for a beat.
@@ -184,7 +187,6 @@ struct MessageList: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                    .onAppear { store.loadEarlierRows() }
                 }
                 ForEach(store.visibleRows) { row in
                     switch row {

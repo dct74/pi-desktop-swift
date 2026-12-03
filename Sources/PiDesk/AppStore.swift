@@ -239,11 +239,12 @@ final class AppStore: ObservableObject {
         // Debug/automation seam: open a named session at launch
         // (`PI_DESK_OPEN_SESSION=<path or ~-relative path>`), like `PI_DESK_PERF` for timings.
         if let raw = ProcessInfo.processInfo.environment["PI_DESK_OPEN_SESSION"], !raw.isEmpty {
-            let wanted = (raw as NSString).expandingTildeInPath
+            let wanted = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
+                .resolvingSymlinksInPath().path
             Task { @MainActor in
                 // The scan is asynchronous; give it a moment before giving up.
                 for _ in 0..<20 {
-                    if let match = sessions.first(where: { $0.path.path == wanted }) {
+                    if let match = sessions.first(where: { $0.path.resolvingSymlinksInPath().path == wanted }) {
                         await open(session: match)
                         return
                     }
