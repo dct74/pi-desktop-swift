@@ -92,7 +92,11 @@ final class AppStore: ObservableObject {
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
 
     func toggleSidebar() {
-        columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+        // Same easing as the system toggle: without it the ⌃⌘S command snapped the
+        // columns instead of sliding them.
+        withAnimation(.easeInOut(duration: 0.22)) {
+            columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+        }
     }
     @Published var windowTitle = "Pi Desk"
     @Published var showTreeSheet = false

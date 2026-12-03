@@ -95,17 +95,10 @@ enum PiDeskMain {
 func adoptSystemSidebarToggle(in window: NSWindow) {
     func adopt() {
         guard let toolbar = window.toolbar else { return }
-        // Only when the sidebar is hidden: while it is on screen the sidebar draws the
-        // toggle itself, so the toolbar must not show a second one.
-        let sidebarHidden = MenuActions.shared.store?.columnVisibility == .detailOnly
         for item in toolbar.items where item.itemIdentifier.rawValue.contains("toggleSidebar") {
             item.toolTip = nil
             item.label = "Show/Hide Sidebar"
-            // `isVisible` is read-only on NSToolbarItem; hiding its view does the job and
-            // survives the toolbar keeping its layout.
-            item.view?.isHidden = !sidebarHidden
             item.view?.setAccessibilityLabel("Show or hide the session sidebar")
-            item.view?.setAccessibilityHelp("⌃⌘S")
         }
     }
     adopt()

@@ -95,35 +95,6 @@ struct SessionSidebar: View {
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }
-        // While the sidebar is on screen its toggle sits here, at the edge next to the
-        // divider, like the button in Notes does in the sidebar's own header. When the
-        // sidebar is hidden the split view's own toolbar item takes over next to the
-        // traffic lights (see `adoptSystemSidebarToggle`), so exactly one toggle is ever
-        // visible.
-        .overlay(alignment: .topTrailing) {
-            if store.columnVisibility != .detailOnly {
-                SidebarToggleInSidebar(store: store)
-                    .padding(.top, 6)
-                    .padding(.trailing, 6)
-            }
-        }
-    }
-}
-
-/// The sidebar's own toggle, drawn at the edge beside the divider while the sidebar is on
-/// screen (the toolbar item only appears once the sidebar is hidden).
-private struct SidebarToggleInSidebar: View {
-    @ObservedObject var store: AppStore
-
-    var body: some View {
-        Button(action: { store.toggleSidebar() }) {
-            Image(systemName: "sidebar.leading")
-                .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .pointerCursor()
-        .accessibilityLabel("Hide the session sidebar (⌃⌘S)")
     }
 }
 
