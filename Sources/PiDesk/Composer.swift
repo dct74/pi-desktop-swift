@@ -9,7 +9,7 @@ struct Composer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     ZStack(alignment: .topLeading) {
-                        if store.composerText.isEmpty {
+                        if !store.composerHasContent && store.composerText.isEmpty {
                             Text("Message pi…")
                                 .font(AppFont.ui(12.5))
                                 .foregroundStyle(.tertiary)
@@ -20,6 +20,9 @@ struct Composer: View {
                             onSubmit: { if !store.acceptSlashSelection() { store.send() } },
                             onHeightChange: { height in
                                 if abs(store.composerHeight - height) > 0.5 { store.composerHeight = height }
+                            },
+                            onContentChange: { hasContent in
+                                if store.composerHasContent != hasContent { store.composerHasContent = hasContent }
                             }
                         )
                         .frame(height: store.composerHeight)

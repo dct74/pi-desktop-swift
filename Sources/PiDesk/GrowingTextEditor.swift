@@ -16,6 +16,8 @@ struct GrowingTextEditor: NSViewRepresentable {
     /// re-asks `sizeThatFits` when its inputs change, and an IME candidate changes neither
     /// the binding nor any other input — so the editor reports the height itself.
     let onHeightChange: (CGFloat) -> Void
+    /// Whether the field holds anything, marked (pending IME) text included.
+    let onContentChange: (Bool) -> Void
     var minLines: Int = 1
     var maxLines: Int = 8
     var fontSize: CGFloat = 12.5
@@ -38,6 +40,7 @@ struct GrowingTextEditor: NSViewRepresentable {
         textView.font = AppFont.nsChatFont(size: fontSize)
         textView.onSubmit = onSubmit
         textView.onHeightChange = onHeightChange
+        textView.onContentChange = onContentChange
         textView.string = text
         textView.textColor = .labelColor
         textView.insertionPointColor = .labelColor
@@ -59,6 +62,7 @@ struct GrowingTextEditor: NSViewRepresentable {
         guard let textView = scroll.documentView as? EditorTextView else { return }
         textView.onSubmit = onSubmit
         textView.onHeightChange = onHeightChange
+        textView.onContentChange = onContentChange
         textView.font = AppFont.nsChatFont(size: fontSize)
         // Never write into the field while an IME composition is in progress: the marked
         // text lives in the text storage, so `string` differs from the binding and
@@ -67,6 +71,10 @@ struct GrowingTextEditor: NSViewRepresentable {
         let selected = textView.selectedRange()
         textView.string = text
         textView.setSelectedRange(NSRange(location: min(selected.location, (text as NSString).length), length: 0))
+        // The store wrote the binding (slash completion, session restore) and no delegate call
+        // follows. Deferred: writing store state inside a SwiftUI update pass is what kept the
+        // window's layout dirty in 0.9.16.
+        DispatchQueue.main.async { [weak textView] in textView?.reportContent() }
     }
 
 }
@@ -93,6 +101,8 @@ struct GrowingTextEditor: NSViewRepresentable {
     final class EditorTextView: NSTextView {
         var onSubmit: (() -> Void)?
         var onHeightChange: ((CGFloat) -> Void)?
+        var onContentChange: ((Bool) -> Void)?
+        private var lastHasContent = false
         private var lastWidth: CGFloat = 0
         private var minLines = 1
         private var maxLines = 8
@@ -115,20 +125,36 @@ struct GrowingTextEditor: NSViewRepresentable {
             onHeightChange?(height)
         }
 
+        /// Content means committed text or a candidate still pending: the placeholder must be
+        /// gone either way. Only a real change reaches the store, and never from `layout()`.
+        func reportContent() {
+            let has = !string.isEmpty || hasMarkedText()
+            guard has != lastHasContent else { return }
+            lastHasContent = has
+            onContentChange?(has)
+        }
+
         override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
             super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
             // The candidate line is laid out but is not part of `string` yet.
-            DispatchQueue.main.async { [weak self] in self?.reportHeight() }
+            DispatchQueue.main.async { [weak self] in
+                self?.reportHeight()
+                self?.reportContent()
+            }
         }
 
         override func unmarkText() {
             super.unmarkText()
-            DispatchQueue.main.async { [weak self] in self?.reportHeight() }
+            DispatchQueue.main.async { [weak self] in
+                self?.reportHeight()
+                self?.reportContent()
+            }
         }
 
         override func didChangeText() {
             super.didChangeText()
             reportHeight()
+            reportContent()
         }
 
         override func layout() {

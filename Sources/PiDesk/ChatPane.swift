@@ -24,6 +24,11 @@ struct ChatPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The transcript paints `textBackgroundColor`; everything below it (composer, usage
+        // bar) inherits the window colour instead and showed as a grey band in light mode.
+        // Same colour here so the input bar reads as part of the conversation pane. The
+        // widget stacks and the terminal dock paint their own backgrounds on top.
+        .background(Color(nsColor: .textBackgroundColor))
         .overlay {
             if store.isDropTargeted {
                 RoundedRectangle(cornerRadius: 8)

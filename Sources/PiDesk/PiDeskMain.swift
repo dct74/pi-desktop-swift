@@ -281,7 +281,7 @@ func installPaletteMonitor(store: AppStore) {
             store.dismissSlashPalette()
             return nil
         case 36, 76: // return: the text field would submit the half-typed command
-            store.acceptSlashSelection()
+            _ = store.acceptSlashSelection()
             return nil
         default:
             return event

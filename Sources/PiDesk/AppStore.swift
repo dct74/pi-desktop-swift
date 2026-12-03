@@ -108,6 +108,10 @@ final class AppStore: ObservableObject {
     /// Height the composer's editor needs; driven by the AppKit editor so an IME candidate
     /// grows the field before it is committed.
     @Published var composerHeight: CGFloat = 20
+    /// Whether the composer holds anything at all, committed text or a pending IME candidate.
+    /// `composerText` stays empty until a candidate is committed, so the placeholder has to
+    /// read this instead.
+    @Published var composerHasContent = false
     @Published var composerText = "" {
         didSet {
             if slashSelection != 0 { slashSelection = 0 }
