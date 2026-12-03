@@ -130,9 +130,25 @@ struct LinkTextView: NSViewRepresentable {
     let weight: Font.Weight
     let color: Color
 
-    /// Owns the throwaway text system `sizeThatFits` measures with, one per view.
+    /// Owns the throwaway text system `sizeThatFits` measures with, one per view. The last
+    /// measurement is kept: SwiftUI asks for a height on every layout pass, and rebuilding
+    /// the attributed string plus a full text layout each time is what made scrolling a long
+    /// transcript expensive.
     final class Coordinator {
-        let measurer = LinkTextMeasurer()
+        private let measurer = LinkTextMeasurer()
+        private var cache: (markdown: String, width: CGFloat, height: CGFloat)?
+
+        func height(
+            markdown: String,
+            width: CGFloat,
+            inset: NSSize,
+            build: () -> NSAttributedString
+        ) -> CGFloat {
+            if let cache, cache.markdown == markdown, cache.width == width { return cache.height }
+            let height = measurer.height(of: build(), width: width, inset: inset)
+            cache = (markdown, width, height)
+            return height
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -167,10 +183,11 @@ struct LinkTextView: NSViewRepresentable {
         // and writing that width into the view's own text container left it wrapping there
         // while the frame kept the height measured for the real width — the extra lines were
         // then drawn over the paragraph below.
-        let height = context.coordinator.measurer.height(
-            of: attributed(),
+        let height = context.coordinator.height(
+            markdown: markdown,
             width: width,
-            inset: nsView.textContainerInset
+            inset: nsView.textContainerInset,
+            build: { attributed() }
         )
         return CGSize(width: width, height: height)
     }
