@@ -22,7 +22,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PiDeskTests",
-            dependencies: ["PiDeskCore"],
+            dependencies: ["PiDeskCore", "PiDesk"],
             path: "Tests/PiDeskTests",
             exclude: ["Fixtures"],
             swiftSettings: [.swiftLanguageMode(.v5)]

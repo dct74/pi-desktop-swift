@@ -130,6 +130,15 @@ struct LinkTextView: NSViewRepresentable {
     let weight: Font.Weight
     let color: Color
 
+    /// Owns the throwaway text system `sizeThatFits` measures with, one per view.
+    final class Coordinator {
+        let measurer = LinkTextMeasurer()
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeNSView(context: Context) -> NSTextView {
         let textView = LinkTextViewClass()
         textView.isEditable = false
@@ -153,10 +162,17 @@ struct LinkTextView: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0 else { return nil }
-        nsView.textContainer?.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-        nsView.layoutManager?.ensureLayout(for: nsView.textContainer!)
-        let used = nsView.layoutManager?.usedRect(for: nsView.textContainer!).size ?? .zero
-        return CGSize(width: width, height: ceil(used.height) + 1)
+        // Measured on a scratch text system, never on `nsView`: SwiftUI also asks for a
+        // height at widths it never gives the view (a 10pt minimum probe, the ideal width),
+        // and writing that width into the view's own text container left it wrapping there
+        // while the frame kept the height measured for the real width — the extra lines were
+        // then drawn over the paragraph below.
+        let height = context.coordinator.measurer.height(
+            of: attributed(),
+            width: width,
+            inset: nsView.textContainerInset
+        )
+        return CGSize(width: width, height: height)
     }
 
     private func attributed() -> NSAttributedString {
@@ -180,6 +196,31 @@ struct LinkTextView: NSViewRepresentable {
             ], range: range)
         }
         return mutable
+    }
+}
+
+/// Height a link paragraph needs at a given width.
+///
+/// Kept out of the view: SwiftUI asks for heights at widths it may not use, so the
+/// measuring layout must not be the layout on screen.
+final class LinkTextMeasurer {
+    private let storage = NSTextStorage()
+    private let layoutManager = NSLayoutManager()
+    private let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+
+    init() {
+        storage.addLayoutManager(layoutManager)
+        layoutManager.addTextContainer(container)
+    }
+
+    func height(of text: NSAttributedString, width: CGFloat, inset: NSSize) -> CGFloat {
+        storage.setAttributedString(text)
+        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        layoutManager.ensureLayout(for: container)
+        // `usedRect` does not have to start at the container top, so its height alone can
+        // miss the first line's offset; take the bottom edge instead.
+        let used = layoutManager.usedRect(for: container)
+        return ceil(used.maxY + inset.height * 2)
     }
 }
 
