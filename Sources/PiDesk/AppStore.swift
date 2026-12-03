@@ -178,6 +178,7 @@ final class AppStore: ObservableObject {
     /// the quit path are for.
     func shutdown() {
         Perf.mark("shutdown.enter")
+        removeSessionLease()
         settleTask?.cancel()
         usageTimer?.invalidate()
         usageTimer = nil
@@ -235,6 +236,21 @@ final class AppStore: ObservableObject {
             Perf.mark("sessions from snapshot")
         }
         refreshSessions()
+        // Debug/automation seam: open a named session at launch
+        // (`PI_DESK_OPEN_SESSION=<path or ~-relative path>`), like `PI_DESK_PERF` for timings.
+        if let raw = ProcessInfo.processInfo.environment["PI_DESK_OPEN_SESSION"], !raw.isEmpty {
+            let wanted = (raw as NSString).expandingTildeInPath
+            Task { @MainActor in
+                // The scan is asynchronous; give it a moment before giving up.
+                for _ in 0..<20 {
+                    if let match = sessions.first(where: { $0.path.path == wanted }) {
+                        await open(session: match)
+                        return
+                    }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+        }
         Task {
             await refreshState()
             await refreshCatalog()

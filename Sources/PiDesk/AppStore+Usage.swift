@@ -85,7 +85,11 @@ extension AppStore {
         usageTimer?.invalidate()
         // The TUI extension refreshes the balance every minute; keep the same rhythm.
         usageTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshUsage() }
+            Task { @MainActor in
+                self?.refreshUsage()
+                // Keeps the offpeak runner away from the session that is open here.
+                self?.writeSessionLease()
+            }
         }
     }
 

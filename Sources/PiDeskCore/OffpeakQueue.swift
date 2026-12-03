@@ -7,8 +7,8 @@ import Foundation
 /// The worker runs `pi` with the task directory as its working directory, so a run
 /// session is recognised by the working directory recorded in its transcript.
 public struct OffpeakTask: Identifiable, Equatable, Sendable {
-    /// `state` on disk only knows `pending` and `done`; `running` is a pending task
-    /// whose worker process is still alive.
+    /// On disk `state` is `pending`, `done`, or `claimed-<pid>` while a worker is running
+    /// (the runner writes the claim, so two dispatchers cannot pick the same task).
     public enum State: String, Sendable, CaseIterable {
         case pending
         case running
@@ -178,6 +178,11 @@ public enum OffpeakQueue {
         let state: OffpeakTask.State
         switch marker {
         case "done": state = .done
+        // `claimed-<pid>`: a worker holds the task. A stale claim (dead pid) reads as
+        // queued, because the runner resets it on its next pass.
+        case let value? where value.hasPrefix("claimed-"):
+            let claimedPID = Int32(value.dropFirst("claimed-".count))
+            state = claimedPID.map(isRunning) == true ? .running : .pending
         // A queued task that has not run yet, or one whose worker is between windows.
         case "pending", nil: state = workerIsAlive(directory, isRunning: isRunning) ? .running : .pending
         // Unknown marker: not finished, so treat it as queued rather than as a result.
@@ -235,6 +240,16 @@ public enum OffpeakQueue {
 
 /// Task id → the moment its row was opened, stored next to the session snapshot.
 /// `state` on disk has no "seen" notion, and the section has to survive a relaunch.
+/// The lease Pi Desk writes for the session it has open. The offpeak runner reads it and
+/// leaves that session alone, because appending to a file somebody is reading would break
+/// the transcript.
+public enum OffpeakLease {
+    public static func url(forSession session: URL, home: URL = URL(fileURLWithPath: NSHomeDirectory())) -> URL {
+        let id = session.deletingPathExtension().lastPathComponent
+        return home.appendingPathComponent(".pi/agent/session-status/\(id).lease")
+    }
+}
+
 public enum OffpeakSeenStore {
     public static func load(from url: URL) -> [String: Date] {
         guard let data = try? Data(contentsOf: url) else { return [:] }

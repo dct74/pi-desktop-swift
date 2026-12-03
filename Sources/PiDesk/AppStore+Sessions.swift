@@ -21,6 +21,7 @@ extension AppStore {
             pinTranscriptToBottom()
             await refreshState()
             settleTranscriptAtBottom(quick: true)
+            writeSessionLease()
             status = session.cwd
         } catch {
             status = error.localizedDescription
@@ -38,6 +39,7 @@ extension AppStore {
                 selectedSessionPath = nil
                 selectedOffpeakTaskId = nil
                 notices = []
+                removeSessionLease()
                 setMessages([])
                 streamingText = ""
                 resetPaging()

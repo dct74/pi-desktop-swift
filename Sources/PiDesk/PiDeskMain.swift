@@ -224,6 +224,9 @@ func performFastQuit() {
     store?.flushPendingWrites()
     Perf.raw("quit.flushed")
 
+    // The lease tells the offpeak runner this session is open; drop it before leaving so
+    // the next off-peak window can append to the transcript right away.
+    store?.removeSessionLease()
     ChildProcessRegistry.terminateAll()
     Perf.raw("quit.children")
 

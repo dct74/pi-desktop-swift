@@ -198,28 +198,33 @@ Set `PI_DESK_DEBUG=1` as well to also get the RPC traffic log on stderr.
 | ⌘R | Reload the session list |
 | `/` | Slash command palette (in the composer) |
 
+## Scheduled tasks
+
+Tasks queued by the `offpeak` skill (`~/.pi/offpeak/queue/<id>/`) appear in a `Scheduled`
+section at the top of the sidebar: state badge, title, relative time. Opening one continues
+the worker's own session when it has one, otherwise it shows the task's `journal.md`; a
+finished task leaves the section once opened.
+
+A task that records which session asked for it (`origin`, written by the skill from pi's
+`PI_SESSION_FILE`) is executed *inside* that session at the next off-peak window — the
+runner resumes it with `pi -p --session <origin>` — so the reply lands after the message
+that queued it instead of in a separate session. Pi Desk does not have to be running for
+that; it only has to not be holding the session: while a session is open the app writes
+`~/.pi/agent/session-status/<session-id>.lease`, and the runner skips any session whose
+lease is fresh (or whose file was written to in the last ten minutes) and tries again in
+the next window.
+
 ## Known issues
 
 - Switching sessions paints one frame of the new transcript at the previous session's scroll
-  offset before the pin lands. `DispatchQueue` hops were removed, the pin was made
-  synchronous in the update, the settle was shortened to one confirmation and
-  `.defaultScrollAnchor(.bottom)` was tried — the anchor did not help and was reverted
-  because it also pulls the viewport down while a reply streams.
-
-  Untried idea: hide the transcript for one frame (`opacity 0`), swap the messages, then
-  force a synchronous layout and draw (`NSHostingView.layoutSubtreeIfNeeded()` +
-  `NSScrollView.displayIfNeeded()`) with the clip already at the bottom, and only then show
-  it — so the first frame the user sees is already correct. Costs a synchronous layout on a
-  long transcript, and a failed draw would show a blank frame instead.
-
-  A previous attempt needs the scroll
-  position to be part of the content swap, e.g. an `NSTableView` (attempt in v0.9.0, reverted
-  for measurement loops in automatic row heights).
+  offset before the pin lands. Roughly five approaches were tried (synchronous pin, one
+  confirmation instead of three, `.defaultScrollAnchor`, a shorter settle, moving the clip
+  view); none removed the frame. An `NSTableView` transcript (v0.9.0) was reverted for
+  measurement loops in automatic row heights.
 
 ## Roadmap
 
-- packages pane (list/install/remove pi packages from the app)
-- pi theme packs, `setWidget` rendering, accessibility polish
+- pi theme packs (not needed so far)
 
 ## License
 

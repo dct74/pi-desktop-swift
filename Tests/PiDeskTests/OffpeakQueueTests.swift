@@ -224,3 +224,53 @@ struct OffpeakQueueTests {
         #expect(OffpeakQueue.taskId(forCwd: "/Users/apple/.pi/offpeak/queue/1203-090000/sub", queueRoot: root) == "1203-090000")
     }
 }
+
+@Suite("offpeak claims")
+struct OffpeakClaimTests {
+    private func task(state: String) throws -> (URL, () -> Void) {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        let dir = root.appendingPathComponent("1203-000000")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try "做一个测试任务\n".write(to: dir.appendingPathComponent("task.md"), atomically: true, encoding: .utf8)
+        try "".write(to: dir.appendingPathComponent("journal.md"), atomically: true, encoding: .utf8)
+        try state.write(to: dir.appendingPathComponent("state"), atomically: true, encoding: .utf8)
+        return (root, { try? FileManager.default.removeItem(at: root) })
+    }
+
+    @Test("a claim whose process is alive reads as running")
+    func claimAlive() throws {
+        let (root, cleanup) = try task(state: "claimed-4242\n")
+        defer { cleanup() }
+        let tasks = OffpeakQueue.load(root: root, isRunning: { $0 == 4242 })
+        #expect(tasks.first?.state == .running)
+    }
+
+    @Test("a stale claim reads as queued — the runner resets it on its next pass")
+    func claimDead() throws {
+        let (root, cleanup) = try task(state: "claimed-4242\n")
+        defer { cleanup() }
+        let tasks = OffpeakQueue.load(root: root, isRunning: { _ in false })
+        #expect(tasks.first?.state == .pending)
+    }
+
+    @Test("done wins over everything")
+    func done() throws {
+        let (root, cleanup) = try task(state: "done\n")
+        defer { cleanup() }
+        let tasks = OffpeakQueue.load(root: root, isRunning: { _ in true })
+        #expect(tasks.first?.state == .done)
+    }
+}
+
+@Suite("offpeak lease")
+struct OffpeakLeaseTests {
+    @Test("the lease lives next to the other session status files, named by session id")
+    func leasePath() {
+        let home = URL(fileURLWithPath: "/Users/example")
+        let session = home.appendingPathComponent(
+            ".pi/agent/sessions/--Users-example--/2026-12-03T05-00-00-000Z_abcdef12-3456-7890.jsonl"
+        )
+        let url = OffpeakLease.url(forSession: session, home: home)
+        #expect(url.path == "/Users/example/.pi/agent/session-status/2026-12-03T05-00-00-000Z_abcdef12-3456-7890.lease")
+    }
+}
