@@ -18,12 +18,44 @@ struct SessionSidebar: View {
             .sorted { $0.project == $1.project ? false : $0.project < $1.project }
     }
 
+    /// Rows of the pinned queue section: finished work leaves once it was opened.
+    private var queue: [OffpeakTask] {
+        store.visibleOffpeakTasks
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if store.sessions.isEmpty {
+            if store.sessions.isEmpty && queue.isEmpty {
                 ContentUnavailableView("No sessions yet", systemImage: "tray", description: Text("Sessions from the terminal CLI appear here."))
             } else {
                 List {
+                    // Pinned above the projects: a queued task is work in flight, not a
+                    // project to browse. The count is in the header so a collapsed-looking
+                    // section never hides queued work.
+                    if !queue.isEmpty {
+                        Section("定时任务 \(queue.count)") {
+                            ForEach(queue) { task in
+                                OffpeakTaskRow(task: task)
+                                    .listRowInsets(EdgeInsets())
+                                    .listRowBackground(SessionRowBackground(
+                                        isSelected: store.selectedOffpeakTaskId == task.id,
+                                        isHovering: store.hoveredOffpeakTaskId == task.id
+                                    ))
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        store.openOffpeakTask(task)
+                                    }
+                                    .pointerCursor()
+                                    .onHover { inside in
+                                        if inside {
+                                            store.hoveredOffpeakTaskId = task.id
+                                        } else if store.hoveredOffpeakTaskId == task.id {
+                                            store.hoveredOffpeakTaskId = nil
+                                        }
+                                    }
+                            }
+                        }
+                    }
                     ForEach(grouped, id: \.project) { group in
                         Section(group.project) {
                             ForEach(group.sessions) { session in
@@ -40,6 +72,7 @@ struct SessionSidebar: View {
                                     ))
                                     .contentShape(Rectangle())
                                     .onTapGesture {
+                                        store.selectedOffpeakTaskId = nil
                                         store.selectedSessionPath = session.path
                                         Task { await store.open(session: session) }
                                     }
@@ -61,6 +94,66 @@ struct SessionSidebar: View {
                 .listStyle(.sidebar)
                 .background(Color(nsColor: .windowBackgroundColor))
             }
+        }
+    }
+}
+
+/// One row of the pinned queue section: the instruction's own first line, how far it got,
+/// and when it last moved.
+struct OffpeakTaskRow: View {
+    let task: OffpeakTask
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                OffpeakStateBadge(state: task.state)
+                Text(task.title)
+                    .lineLimit(1)
+                    .font(AppFont.ui(12.5, weight: .medium))
+            }
+            Text(task.updated, format: .relative(presentation: .named))
+                .font(AppFont.ui(10.5))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .background(alignment: .topLeading) {
+            // Same zero-size probe as a session row: the queue section has to keep the
+            // themed scroller even when it is the only section on screen.
+            ThemedScrollArea(background: .windowBackgroundColor, knob: NSColor.tertiaryLabelColor)
+                .frame(width: 0, height: 0)
+        }
+    }
+}
+
+/// 排队中 / 运行中 / 已完成 — the state words come from the skill's own vocabulary.
+struct OffpeakStateBadge: View {
+    let state: OffpeakTask.State
+
+    var body: some View {
+        Text(label)
+            .font(AppFont.ui(9.5, weight: .medium))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(tint.opacity(0.15), in: Capsule())
+    }
+
+    private var label: String {
+        switch state {
+        case .pending: return "排队中"
+        case .running: return "运行中"
+        case .done: return "已完成"
+        }
+    }
+
+    private var tint: Color {
+        switch state {
+        case .pending: return .secondary
+        case .running: return .accentColor
+        case .done: return .green
         }
     }
 }

@@ -36,6 +36,7 @@ extension AppStore {
                 try await controller.newSession()
                 currentSessionPath = nil
                 selectedSessionPath = nil
+                selectedOffpeakTaskId = nil
                 notices = []
                 setMessages([])
                 streamingText = ""

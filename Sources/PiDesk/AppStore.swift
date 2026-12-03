@@ -20,6 +20,20 @@ final class AppStore: ObservableObject {
     @Published var hoveredSessionPath: URL?
 
     @Published var sessions: [SessionSummary] = []
+    /// Offpeak queue rows as found on disk, and when each row was last opened
+    /// (`~/Library/Application Support/PiDesk/offpeak-seen.json`).
+    @Published var offpeakTasks: [OffpeakTask] = []
+    @Published var offpeakSeen: [String: Date] = [:]
+    /// The run session of each task, by task id. Those sessions are kept out of
+    /// `sessions`: they are only reachable from the queue section.
+    @Published var offpeakRunSessions: [String: SessionSummary] = [:]
+    @Published var selectedOffpeakTaskId: String?
+    @Published var hoveredOffpeakTaskId: String?
+
+    /// Rows the section shows: finished work leaves once it was opened.
+    var visibleOffpeakTasks: [OffpeakTask] {
+        OffpeakQueue.visible(offpeakTasks, seen: offpeakSeen)
+    }
     @Published var messages: [ChatMessage] = []
     /// How many timeline rows are rendered; grows by `pageSize` when the top is reached.
     /// The transcript is not lazy, so this is the count that gets laid out on every pass.
@@ -211,9 +225,13 @@ final class AppStore: ObservableObject {
         status = "pi \(binary.url.lastPathComponent) · \(binary.source)"
         appendTerminal("Pi Desk terminal — commands run in the session working directory.", isError: false)
         // Show the last known listing immediately; the scan replaces it a moment later.
-        let cached = sessionStore.loadSnapshot(from: sessionSnapshotURL)
-        if !cached.isEmpty {
-            sessions = cached
+        let cached = OffpeakQueue.splitSessions(
+            sessionStore.loadSnapshot(from: sessionSnapshotURL),
+            queueRoot: offpeakQueueRoot
+        )
+        if !cached.visible.isEmpty {
+            sessions = cached.visible
+            offpeakRunSessions = cached.runs
             Perf.mark("sessions from snapshot")
         }
         refreshSessions()
@@ -269,6 +287,9 @@ final class AppStore: ObservableObject {
     /// Cheaper path for plain app switches: re-reading a 90 MB session list on every
     /// activation is a scan nobody asked for.
     func refreshAfterActivation() {
+        // The queue section can go stale while the window sits in the background: a worker
+        // may have finished, or the queue may have grown.
+        refreshOffpeakTasks()
         guard !isStreaming else { return }
         Task { await refreshState() }
     }
@@ -278,11 +299,15 @@ final class AppStore: ObservableObject {
             Perf.mark("sessions scan begin")
             let loaded = await sessionStore.listSessionsInBackground()
             Perf.mark("sessions scan done")
-            sessions = loaded
+            let split = OffpeakQueue.splitSessions(loaded, queueRoot: offpeakQueueRoot)
+            offpeakRunSessions = split.runs
+            sessions = split.visible
             Perf.mark("sessions shown")
             let store = sessionStore
             let url = sessionSnapshotURL
-            DispatchQueue.global(qos: .utility).async { store.saveSnapshot(loaded, to: url) }
+            let snapshot = split.visible
+            DispatchQueue.global(qos: .utility).async { store.saveSnapshot(snapshot, to: url) }
+            refreshOffpeakTasks()
         }
     }
 
